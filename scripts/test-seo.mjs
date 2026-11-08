@@ -54,10 +54,14 @@ assert(notFoundContent.includes('404'), '404 page contains 404 code');
 assert(notFoundContent.includes('content="noindex, nofollow"'), '404 page has noindex meta');
 assert(notFoundContent.includes('<h1'), '404 page has semantic H1');
 
-// 5. Verify Favicon
-console.log('\n5. Checking Favicon...');
+// 5. Verify Favicon & Default Book OG Image
+console.log('\n5. Checking Favicon & Default OG Image...');
 const faviconPath = path.join(distDir, 'favicon.svg');
+const bookFaviconPath = path.join(distDir, 'book-favicon.svg');
+const bookOgDefaultPath = path.join(distDir, 'book-og-default.png');
 assert(fs.existsSync(faviconPath), 'dist/favicon.svg exists');
+assert(fs.existsSync(bookFaviconPath), 'dist/book-favicon.svg exists');
+assert(fs.existsSync(bookOgDefaultPath), 'dist/book-og-default.png exists');
 
 // 6. Verify Article Page SEO if articles exist
 console.log('\n6. Checking Article Page SEO...');
@@ -115,8 +119,8 @@ assert(
   'Non-home pages do not duplicate WebSite JSON-LD'
 );
 assert(
-  homeHtml.includes('content="#F1EFEA"') && homeHtml.includes('content="#1B1D23"'),
-  'Theme-color meta tags match actual Latte (#F1EFEA) and Espresso (#1B1D23) backgrounds'
+  homeHtml.includes('content="#f0ede6"') && homeHtml.includes('content="#1d1c1b"'),
+  'Theme-color meta tags match Book UI newsprint (#f0ede6) and dark press desk (#1d1c1b) backgrounds'
 );
 assert(
   robotsContent.includes('Disallow: /My-Articles/style-guide/'),
@@ -135,8 +139,8 @@ assert(
   'Author page /about/ does not exist (removed as requested)'
 );
 assert(
-  homeHtml.includes('class="skip-link" href="#main-content"') && homeHtml.includes('>Skip to content</a>'),
-  'BaseLayout includes accessible Skip to content link'
+  homeHtml.includes('<main class="book-desk"'),
+  'Home page includes semantic <main class="book-desk"> landmark'
 );
 assert(
   sitemapContent.includes('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"'),

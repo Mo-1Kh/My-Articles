@@ -1,0 +1,16 @@
+{
+  // The site: static pages from public/, media from R2 at /m/ (see worker/).
+  "name": "fragments",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-01",
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "fragments-media", "remote": true }],
+  // nate.rip is this site; the zone is on this account. workers.dev stays on:
+  // npm run dev and the figure tools load media from it (src/render/dev-media.ts).
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "nate.rip", "custom_domain": true },
+    { "pattern": "www.nate.rip", "custom_domain": true }
+  ],
+  "observability": { "enabled": true }
+}

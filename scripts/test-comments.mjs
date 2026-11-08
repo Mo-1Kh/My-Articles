@@ -72,18 +72,11 @@ if (fs.existsSync(styleGuideHtmlPath)) {
   assert(!styleGuideHtml.includes('giscus-container'), 'Style guide does not contain comments');
 }
 
-// Article page comments follow site.config.ts
-const siteConfigRaw = fs.readFileSync(path.join(process.cwd(), 'site.config.ts'), 'utf-8');
-const isCommentsConfigured = /enabled:\s*true/.test(siteConfigRaw) && /repoId:\s*["']R_/.test(siteConfigRaw);
-
+// Book UI article pages must NOT mount Giscus comments
 const articleHtmlPath = path.join(distDir, 'coffee', 'espresso-extraction', 'index.html');
 if (fs.existsSync(articleHtmlPath)) {
   const articleHtml = fs.readFileSync(articleHtmlPath, 'utf-8');
-  if (isCommentsConfigured) {
-    assert(articleHtml.includes('giscus-container'), 'Article page cleanly mounts comments when enabled in site.config.ts');
-  } else {
-    assert(!articleHtml.includes('giscus-container'), 'Article page cleanly excludes comments when unconfigured/disabled');
-  }
+  assert(!articleHtml.includes('giscus-container'), 'Book UI article page cleanly omits Giscus comments');
 }
 
 console.log('\n=====================================================');

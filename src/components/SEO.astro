@@ -3,7 +3,6 @@
 // Comprehensive Meta, Open Graph, Twitter Cards, and JSON-LD Structured Data
 
 import { siteConfig, getSiteOrigin, getBasePath, getCanonicalUrl, getPath } from '../../site.config';
-import { slugify } from '../lib/slug';
 
 export interface Props {
   title?: string;
@@ -23,6 +22,7 @@ export interface Props {
   lang?: string;
   wordCount?: number;
   readingMinutes?: number;
+  faviconSvg?: string;
 }
 
 const base = getBasePath();
@@ -49,6 +49,7 @@ const {
   lang = 'en',
   wordCount,
   readingMinutes,
+  faviconSvg = '/book-favicon.svg',
 } = Astro.props;
 
 const isHomePage = !title || title === siteConfig.name;
@@ -234,7 +235,7 @@ if (ogType === 'article') {
 
   jsonLdSchemas.push(blogPostingSchema);
 
-  // BreadcrumbList schema pointing to real category hub page
+  // BreadcrumbList schema pointing from Home to Article
   const breadcrumbs = [
     {
       '@type': 'ListItem',
@@ -242,23 +243,13 @@ if (ogType === 'article') {
       name: 'Home',
       item: siteRootUrl,
     },
-  ];
-
-  if (category) {
-    breadcrumbs.push({
+    {
       '@type': 'ListItem',
       position: 2,
-      name: category,
-      item: getCanonicalUrl(`/${slugify(category)}/`),
-    });
-  }
-
-  breadcrumbs.push({
-    '@type': 'ListItem',
-    position: breadcrumbs.length + 1,
-    name: title || 'Article',
-    item: canonicalUrl,
-  });
+      name: title || 'Article',
+      item: canonicalUrl,
+    },
+  ];
 
   jsonLdSchemas.push({
     '@context': 'https://schema.org',
@@ -285,12 +276,14 @@ if (ogType === 'article') {
 )}
 
 <!-- Favicon, Icons & Browser Metadata -->
-<link rel="icon" href={getPath('/favicon.ico')} sizes="48x48" />
-<link rel="icon" type="image/svg+xml" href={getPath('/favicon.svg')} />
+{faviconSvg === '/favicon.svg' && (
+  <link rel="icon" href={getPath('/favicon.ico')} sizes="48x48" />
+)}
+<link rel="icon" type="image/svg+xml" href={getPath(faviconSvg)} />
 <link rel="apple-touch-icon" href={getPath('/apple-touch-icon.png')} />
 <link rel="manifest" href={getPath('/site.webmanifest')} />
-<meta name="theme-color" content="#F1EFEA" media="(prefers-color-scheme: light)" />
-<meta name="theme-color" content="#1B1D23" media="(prefers-color-scheme: dark)" />
+<meta name="theme-color" content="#f0ede6" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#1d1c1b" media="(prefers-color-scheme: dark)" />
 
 <!-- RSS Feed Auto-Discovery -->
 <link

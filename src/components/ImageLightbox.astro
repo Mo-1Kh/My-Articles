@@ -267,6 +267,9 @@
     // Attach listeners to article images
     const images = document.querySelectorAll<HTMLImageElement>('.article-body img');
     images.forEach((img) => {
+      if (img.dataset.lightboxBound === 'true') return;
+      img.dataset.lightboxBound = 'true';
+
       img.classList.add('zoomable-image');
       img.setAttribute('tabindex', '0');
       img.setAttribute('role', 'button');
@@ -282,6 +285,9 @@
         }
       });
     });
+
+    if (lightbox.dataset.bound === 'true') return;
+    lightbox.dataset.bound = 'true';
 
     // Desktop scroll-wheel zoom
     lightbox.addEventListener(
@@ -305,6 +311,22 @@
       }
     });
 
+    function onWindowMouseMove(e: MouseEvent) {
+      if (!isDraggingMouse) return;
+      didMoveDuringDrag = true;
+      translateX = e.clientX - dragStartX;
+      translateY = e.clientY - dragStartY;
+      applyTransform();
+    }
+
+    function onWindowMouseUp() {
+      if (!isDraggingMouse) return;
+      isDraggingMouse = false;
+      lightboxImg?.classList.remove('is-dragging');
+      window.removeEventListener('mousemove', onWindowMouseMove);
+      window.removeEventListener('mouseup', onWindowMouseUp);
+    }
+
     // Desktop click-and-hold drag panning when zoomed
     lightboxImg.addEventListener('mousedown', (e: MouseEvent) => {
       if (e.button !== 0) return;
@@ -315,20 +337,8 @@
       dragStartX = e.clientX - translateX;
       dragStartY = e.clientY - translateY;
       lightboxImg.classList.add('is-dragging');
-    });
-
-    window.addEventListener('mousemove', (e: MouseEvent) => {
-      if (!isDraggingMouse) return;
-      didMoveDuringDrag = true;
-      translateX = e.clientX - dragStartX;
-      translateY = e.clientY - dragStartY;
-      applyTransform();
-    });
-
-    window.addEventListener('mouseup', () => {
-      if (!isDraggingMouse) return;
-      isDraggingMouse = false;
-      lightboxImg.classList.remove('is-dragging');
+      window.addEventListener('mousemove', onWindowMouseMove);
+      window.addEventListener('mouseup', onWindowMouseUp);
     });
 
     // Mobile two-finger pinch-to-zoom & one-finger drag when zoomed
@@ -432,4 +442,5 @@
   }
 
   setupLightbox();
+  document.addEventListener('astro:page-load', setupLightbox);
 </script>

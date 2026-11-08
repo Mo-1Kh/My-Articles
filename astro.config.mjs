@@ -24,6 +24,11 @@ export default defineConfig({
     port: 4321,
     host: true,
   },
+  vite: {
+    optimizeDeps: {
+      include: ['mermaid'],
+    },
+  },
   markdown: {
     remarkPlugins: [remarkObsidian, remarkMath],
     rehypePlugins: [rehypeObsidianCallouts, rehypeKatex, rehypeArticleEnhancements],

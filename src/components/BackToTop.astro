@@ -72,6 +72,8 @@
   function setupBackToTop() {
     const btn = document.getElementById('back-to-top');
     if (!btn) return;
+    if (btn.dataset.bound === 'true') return;
+    btn.dataset.bound = 'true';
 
     let ticking = false;
 
@@ -100,7 +102,10 @@
         behavior: prefersReduced ? 'auto' : 'smooth',
       });
     });
+
+    checkScroll();
   }
 
   setupBackToTop();
+  document.addEventListener('astro:page-load', setupBackToTop);
 </script>

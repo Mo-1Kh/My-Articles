@@ -1,0 +1,170 @@
+---
+/**
+ * BookContentsSpreadView.astro
+ * Renders a two-page spread of the book's Table of Contents / Articles list
+ * (e.g., Pages 3 & 4, Pages 5 & 6, ...).
+ */
+import type { BookContentsSpread, BookContentsPage } from '../../lib/book-pagination';
+import { siteConfig } from '../../../site.config';
+
+interface Props {
+  spread: BookContentsSpread;
+  totalSpreads: number;
+  totalArticlesCount: number;
+  totalCategoriesCount: number;
+}
+
+const { spread, totalSpreads, totalArticlesCount, totalCategoriesCount } = Astro.props;
+const [lt, dk] = spread.inks;
+const steps = [100, 70, 40, 15];
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+const pages: [BookContentsPage, BookContentsPage] = [spread.leftPage, spread.rightPage];
+---
+
+<section
+  class={`sheet paper-${spread.paper}`}
+  id={`spread-${spread.spreadIndex}`}
+  data-spread-index={spread.spreadIndex}
+  data-page-left={spread.leftPage.pageNumber}
+  data-page-right={spread.rightPage.pageNumber}
+  data-spread-title={`Contents (pp. ${spread.leftPage.pageNumber}–${spread.rightPage.pageNumber})`}
+  data-title={`Contents (pp. ${spread.leftPage.pageNumber}–${spread.rightPage.pageNumber})`}
+  data-kind="contents"
+  aria-label={`Table of Contents, pages ${spread.leftPage.pageNumber} and ${spread.rightPage.pageNumber}`}
+  style={`--lt:var(--${lt});--dk:var(--${dk});--mx:${spread.mx};--my:${spread.my};--lx:-8px;--ly:5px`}
+>
+  <div class="spread spread-contents">
+    {pages.map((page) => (
+      <div class={`pg ${page.side === 'left' ? 'pg-l' : 'pg-r'} contents-page`}>
+        {page.side === 'left' ? (
+          <span class="running running-l" aria-hidden="true">Table of Contents</span>
+        ) : (
+          <span class="running" aria-hidden="true">{siteConfig.name} &middot; Issue 01</span>
+        )}
+
+        {page.isFirstContentsPage && (
+          <header class="contents-banner">
+            <h2
+              class="reg t-tower"
+              style="--fs:5.2cqw;--lt:var(--yellow);--dk:var(--blue)"
+            >
+              <span class="reg-in" data-text="Contents">Contents</span>
+            </h2>
+            {totalArticlesCount > 0 && (
+              <div class="contents-banner-meta">
+                <span>
+                  {totalCategoriesCount} {totalCategoriesCount === 1 ? 'Section' : 'Sections'} &middot;{' '}
+                  {totalArticlesCount} {totalArticlesCount === 1 ? 'Article' : 'Articles'}
+                </span>
+                <span class="meta-sub">Ordered by Category &amp; Date</span>
+              </div>
+            )}
+          </header>
+        )}
+
+        {page.isEmptyState ? (
+          <p class="toc-empty-state">No articles published yet.</p>
+        ) : (
+          <div class="toc-sections" data-toc-page={page.pageNumber}>
+            {page.slices.map((slice) => (
+              <section class="toc-category" aria-label={slice.name} data-category-slug={slice.slug}>
+                <div class="toc-cat-head">
+                  <div class="toc-cat-title-group">
+                    <span class="toc-cat-num">{pad2(slice.categoryIndex)}</span>
+                    <h3 class="toc-cat-name">{slice.name}</h3>
+                    {slice.continued && <span class="toc-cat-cont">(continued)</span>}
+                  </div>
+                  <span class="toc-cat-count">({slice.totalCount})</span>
+                </div>
+
+                <ul class="toc-article-list">
+                  {slice.articles.map((article) => (
+                    <li class="toc-article-item">
+                      <div class="toc-article-row">
+                        <a href={article.url} class="toc-article-link" data-astro-prefetch>
+                          {article.title}
+                        </a>
+                        {article.draft && <span class="toc-badge is-draft">Draft</span>}
+                        {article.isScheduled && (
+                          <span class="toc-badge is-scheduled">Scheduled</span>
+                        )}
+                        <span class="toc-dots" aria-hidden="true"></span>
+                        <time datetime={article.publishedIso} class="toc-date">
+                          {article.formattedDate}
+                        </time>
+                      </div>
+                      {article.excerpt && <p class="toc-article-excerpt">{article.excerpt}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+
+        {/* Foot navigation or end-of-issue colophon */}
+        {page.side === 'left' && (
+          <div class="hero-turn-row" style="margin-top:auto">
+            <button
+              type="button"
+              class="turn-prompt"
+              data-flip-to={spread.spreadIndex - 1}
+            >
+              &larr; Turn back to Page {spread.leftPage.pageNumber - 1}
+            </button>
+          </div>
+        )}
+
+        {page.side === 'right' && spread.spreadIndex < totalSpreads - 1 && (
+          <div class="hero-turn-row" style="margin-top:auto;justify-content:flex-end">
+            <button
+              type="button"
+              class="turn-prompt"
+              data-flip-to={spread.spreadIndex + 1}
+            >
+              Continued on Page {spread.rightPage.pageNumber + 1} &rarr;
+            </button>
+          </div>
+        )}
+
+        {page.isLastContentsPage && (
+          <footer class="press-colophon" aria-label="Colophon">
+            <p class="press-colophon-note">
+              <span>End of Issue 01 &middot; {siteConfig.author}</span>
+              <button type="button" class="turn-prompt" data-flip-to="0">
+                &larr; Back to Cover (Page 1)
+              </button>
+            </p>
+            <div class="jt-bar" aria-hidden="true">
+              <span class="jt-reg"></span>
+              {(['lt', 'dk'] as const).map((k) =>
+                steps.map((n) => (
+                  <i style={`--c:color-mix(in srgb, var(--${k}) ${n}%, transparent)`}></i>
+                )),
+              )}
+              <i class="jt-over"></i>
+              <span class="jt-reg"></span>
+            </div>
+            <span class="jt-slug" aria-hidden="true">
+              {siteConfig.name} &middot; Issue 01 &middot; {lt} + {dk} plates
+            </span>
+          </footer>
+        )}
+
+        <span
+          class={`folio ${page.side === 'left' ? 'folio-l' : 'folio-r'}`}
+          aria-hidden="true"
+        >
+          {page.pageNumber}
+        </span>
+      </div>
+    ))}
+
+    <!-- Spine Gutter -->
+    <div class="gutter" aria-hidden="true"></div>
+  </div>
+</section>

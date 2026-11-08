@@ -58,6 +58,8 @@
     const article = document.querySelector('.article-body');
 
     if (!progressBar || !article) return;
+    if (progressBar.dataset.bound === 'true') return;
+    progressBar.dataset.bound = 'true';
 
     let ticking = false;
 
@@ -94,4 +96,5 @@
   }
 
   setupReadingProgress();
+  document.addEventListener('astro:page-load', setupReadingProgress);
 </script>

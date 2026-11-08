@@ -1,0 +1,176 @@
+---
+/**
+ * BookCoverHeroSpread.astro
+ * Spread 1 (Pages 1 & 2):
+ * - Left Half (Page 1): Cover artwork (art.webp) in a riso plate frame, edition caption & masthead.
+ * - Right Half (Page 2): Website title, subtitle, hero text, red risograph postmark SVG, social links,
+ *   and "Turn the page" prompt to flip to Page 3 (Table of Contents).
+ */
+import { siteConfig, getPath } from '../../../site.config';
+
+interface Props {
+  isActive?: boolean;
+  deckId?: string;
+}
+
+const { isActive = true, deckId = 'real' } = Astro.props;
+const coverArtUrl = getPath('/art.webp');
+const rssUrl = getPath('/rss.xml');
+
+// Cancellation waves for the risograph postmark SVG (ported from fragments-main/src/render/riso.ts)
+const postmarkWaves = [0, 1, 2, 3, 4].map((i) => {
+  const y = 70 + i * 13;
+  let d = `M0 ${y}`;
+  for (let x = 0; x < 192; x += 24) d += ` q6 -6 12 0 t12 0`;
+  return d;
+});
+const ringId = `pm-ring-${deckId}`;
+---
+
+<section
+  class:list={['sheet', 'paper-newsprint', { 'is-active': isActive }]}
+  id={`spread-0`}
+  data-spread-index="0"
+  data-page-left="1"
+  data-page-right="2"
+  data-spread-title="Cover & Introduction"
+  data-title="Cover & Introduction (pp. 1–2)"
+  data-kind="cover-hero"
+  aria-label="Open Book Cover and Introduction, pages 1 and 2"
+  style="--lt:var(--yellow);--dk:var(--red);--mx:1.65px;--my:-1.25px;--lx:-8px;--ly:5px"
+>
+  <div class="spread spread-cover-hero">
+    <!-- Left Half (Page 1): Cover Art -->
+    <div class="pg pg-l cover-half">
+      <div class="cv-plate-frame">
+        <img
+          src={coverArtUrl}
+          alt={`${siteConfig.name} cover artwork`}
+          fetchpriority="high"
+          decoding="async"
+        />
+      </div>
+      <p class="cv-pencil">
+        <span class="cv-ed">Edition 01</span>
+        <span class="cv-title">{siteConfig.tagline}</span>
+        <span class="cv-sig">{siteConfig.author}</span>
+      </p>
+      <div class="cv-foot">
+        <p class="masthead">{siteConfig.name}</p>
+        <p class="cv-issue">
+          <span>Issue 01</span>
+          <span>2026</span>
+        </p>
+      </div>
+      <span class="folio folio-l" aria-hidden="true">1</span>
+    </div>
+
+    <!-- Right Half (Page 2): Hero, Title, Postmark & Links -->
+    <div class="pg pg-r hero-half">
+      <div>
+        <p class="hero-top-rule">
+          {siteConfig.subtitle && <span class="hero-subtitle">{siteConfig.subtitle}</span>}
+          <span class="hero-tagline">{siteConfig.name}</span>
+        </p>
+
+        <div class="hero-heading-wrap">
+          <h1
+            class="reg t-tower"
+            style="--fs:3.65cqw;--lt:var(--red);--dk:var(--blue)"
+          >
+            <span class="reg-in" data-text={siteConfig.header}>
+              {siteConfig.header}
+            </span>
+          </h1>
+        </div>
+
+        <p class="hero-desc">{siteConfig.description}</p>
+      </div>
+
+      <!-- Red Risograph Postmark SVG struck across the middle of Page 2 -->
+      <svg class="hero-postmark" viewBox="0 0 420 200" aria-hidden="true">
+        <defs>
+          <path
+            id={ringId}
+            d="M310 100 m-74 0 a74 74 0 1 1 148 0 a74 74 0 1 1 -148 0"
+          />
+        </defs>
+        {postmarkWaves.map((d) => <path class="pm-wave" d={d} />)}
+        <circle class="pm-rule" cx="310" cy="100" r="92" />
+        <circle class="pm-rule pm-thin" cx="310" cy="100" r="58" />
+        <text class="pm-ring">
+          <textPath href={`#${ringId}`} startOffset="0" textLength="458" lengthAdjust="spacing">
+            MO&apos;S ARTICLES ✶ SAY HI ✶ ISSUE 01 ✶ PRESS RUN ✶
+          </textPath>
+        </text>
+        <text class="pm-mid" x="310" y="94" text-anchor="middle">EDITION</text>
+        <text class="pm-mid pm-yr" x="310" y="124" text-anchor="middle">2026</text>
+      </svg>
+
+      <dl class="hero-ledger">
+        <div class="hero-ledger-row is-accent">
+          <dt>Author</dt>
+          <dd>
+            <b>{siteConfig.author}</b>
+          </dd>
+        </div>
+        <div class="hero-ledger-row">
+          <dt>Links</dt>
+          <dd>
+            {siteConfig.socials.github && (
+              <a
+                class="hero-social-link"
+                href={siteConfig.socials.github}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                GitHub
+              </a>
+            )}
+            {siteConfig.socials.x && (
+              <a
+                class="hero-social-link"
+                href={siteConfig.socials.x}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                X / Twitter
+              </a>
+            )}
+            {siteConfig.socials.linkedin && (
+              <a
+                class="hero-social-link"
+                href={siteConfig.socials.linkedin}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                LinkedIn
+              </a>
+            )}
+            {siteConfig.socials.email && (
+              <a class="hero-social-link" href={`mailto:${siteConfig.socials.email}`}>
+                Email
+              </a>
+            )}
+            {siteConfig.socials.rss && (
+              <a class="hero-social-link" href={rssUrl}>
+                RSS
+              </a>
+            )}
+          </dd>
+        </div>
+      </dl>
+
+      <div class="hero-turn-row">
+        <span class="cap" style="opacity:0.7">Scroll to turn page</span>
+        <button type="button" class="turn-prompt" data-flip-to="1">
+          Turn to Contents (p. 3) &rarr;
+        </button>
+      </div>
+      <span class="folio folio-r" aria-hidden="true">2</span>
+    </div>
+
+    <!-- Spine Gutter -->
+    <div class="gutter" aria-hidden="true"></div>
+  </div>
+</section>

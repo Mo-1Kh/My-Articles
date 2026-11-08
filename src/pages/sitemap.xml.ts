@@ -1,7 +1,7 @@
 // src/pages/sitemap.xml.ts
 // Static XML Sitemap with per-article lastmod dates, category/tag hub pages, and Google Image Sitemap extension
 import type { APIRoute } from 'astro';
-import { getArticles, getGroupedCategories, getAllTags } from '../lib/articles';
+import { getArticles, getAllTags } from '../lib/articles';
 import { resolveImage } from '../lib/images';
 import { getCanonicalUrl, getSiteOrigin } from '../../site.config';
 
@@ -46,7 +46,6 @@ function extractArticleImages(rawBody: string): string[] {
 
 export const GET: APIRoute = async () => {
   const articles = await getArticles();
-  const categories = await getGroupedCategories();
   const tags = await getAllTags();
 
   // Find most recent modification date across all articles for home page lastmod
@@ -67,19 +66,6 @@ export const GET: APIRoute = async () => {
       lastmod: formatIsoDate(latestDate),
     },
   ];
-
-  // Category hub pages
-  for (const cat of categories) {
-    let catLatest = new Date(0);
-    for (const a of cat.articles) {
-      const d = a.modifiedDate || a.publishedDate;
-      if (d > catLatest) catLatest = d;
-    }
-    urls.push({
-      loc: getCanonicalUrl(`/${cat.slug}/`),
-      lastmod: formatIsoDate(catLatest.getTime() > 0 ? catLatest : latestDate),
-    });
-  }
 
   // Tag hub pages (only indexable tag pages with >= 2 articles)
   for (const tag of tags) {

@@ -3,7 +3,7 @@
 
 import type { APIRoute } from 'astro';
 import { getGroupedCategories, type Article } from '../../../lib/articles';
-import { generateOgImage } from '../../../lib/og-image';
+import { generateBookOgImage } from '../../../lib/og-image';
 import { siteConfig } from '../../../../site.config';
 
 export async function getStaticPaths() {
@@ -34,7 +34,7 @@ interface Props {
 export const GET: APIRoute = async ({ props }) => {
   const { article } = props as Props;
 
-  const imageBuffer = await generateOgImage({
+  const imageBuffer = await generateBookOgImage({
     title: article.title,
     category: article.category,
     siteName: siteConfig.name,

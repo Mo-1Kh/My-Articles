@@ -1,127 +1,153 @@
 ---
-// src/pages/404.astro
-// Artisanal coffee-themed 404 error page per Section 10
-import BaseLayout from '../layouts/BaseLayout.astro';
-import { getPath } from '../../site.config';
+/**
+ * src/pages/404.astro
+ * Risograph Press "Erratum / Missing Plate" 404 Page matching the Book UI style
+ */
+import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource/source-serif-4/400.css';
+import '@fontsource/source-serif-4/600.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
+import '../styles/book-riso.css';
+
+import { ClientRouter } from 'astro:transitions';
+import SEO from '../components/SEO.astro';
+import Analytics from '../components/Analytics.astro';
+import RisoInks from '../components/book/RisoInks.astro';
+import { siteConfig, getPath } from '../../site.config';
 
 const homeUrl = getPath('/');
+const steps = [100, 70, 40, 15];
+
+const postmarkWaves = [0, 1, 2, 3, 4].map((i) => {
+  const y = 70 + i * 13;
+  let d = `M0 ${y}`;
+  for (let x = 0; x < 192; x += 24) d += ` q6 -6 12 0 t12 0`;
+  return d;
+});
 ---
 
-<BaseLayout title="404: Page Not Found" description="The page you requested could not be found." noIndex={true}>
-  <div class="container not-found-container">
-    <div class="not-found-card">
-      <!-- Coffee Cup Graphic -->
-      <div class="coffee-illustration" aria-hidden="true">
-        <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="cup-svg" aria-hidden="true" focusable="false">
-          <path d="M17 8h1a4 4 0 1 1 0 8h-1"></path>
-          <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"></path>
-          <line x1="6" y1="2" x2="6" y2="4"></line>
-          <line x1="10" y1="2" x2="10" y2="4"></line>
-          <line x1="14" y1="2" x2="14" y2="4"></line>
-          <line x1="2" y1="21" x2="22" y2="21"></line>
-        </svg>
-      </div>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f0ede6" />
+    <SEO
+      title="404: Sheet Not Found"
+      description="The article or page you requested could not be found in this press run."
+      noIndex={true}
+      ogImage="/book-og-default.png"
+      faviconSvg="/book-favicon.svg"
+    />
+    <ClientRouter />
+    <Analytics />
+  </head>
+  <body class="book-ui book-article-ui">
+    <RisoInks />
 
-      <div class="status-code">404</div>
-      <h1 class="not-found-title">Brew Not Found</h1>
-      <p class="not-found-message">
-        It looks like this cup is empty. The article or resource you are looking for might have been moved, renamed, or never brewed in the first place.
-      </p>
-
-      <div class="action-buttons">
-        <a href={homeUrl} class="btn-primary">
-          &larr; Return to All Articles
+    <main
+      class="single-page single-post single-draft"
+      style="--lt:var(--yellow);--dk:var(--red);--mx:1.65px;--my:-1.25px;--lx:-8px;--ly:5px"
+    >
+      <nav class="single-nav" aria-label="Book navigation">
+        <a href={homeUrl} class="single-nav-back">
+          &larr; {siteConfig.name}, Issue 01
         </a>
-      </div>
-    </div>
-  </div>
-</BaseLayout>
+      </nav>
 
-<style>
-  .not-found-container {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    min-height: 60vh;
-    padding: 3rem 1.25rem;
-  }
+      <article class="sheet single-sheet paper-newsprint" data-kind="erratum">
+        <div class="single-paper erratum-paper">
+          <span class="running" aria-hidden="true">
+            {siteConfig.name} &middot; Erratum 404
+          </span>
 
-  .not-found-card {
-    text-align: center;
-    max-width: 520px;
-    padding: 3rem 2rem;
-    background-color: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
-  }
+          <p class="stamp-mark single-preview-stamp" role="status" style="color:var(--red)">
+            <span>Erratum Notice</span>
+            <span>Plate Missing</span>
+          </p>
 
-  .coffee-illustration {
-    margin-bottom: 1rem;
-    color: var(--accent);
-    display: inline-block;
-  }
+          <header class="single-head erratum-head">
+            <p class="single-kind">Press Run Inspection &middot; Status 404</p>
+            <h1
+              class="reg t-tower single-title"
+              style="--fs:clamp(72px, 16vw, 180px);--lt:var(--yellow);--dk:var(--black)"
+            >
+              <span class="reg-in" data-text="404">404</span>
+            </h1>
+            <h2
+              class="reg t-tower"
+              style="--fs:clamp(28px, 4.8vw, 56px);--lt:var(--red);--dk:var(--blue);margin-top:4px"
+            >
+              <span class="reg-in" data-text="Sheet Not Found in Issue">
+                Sheet Not Found in Issue
+              </span>
+            </h2>
+            <p class="draft-dek">
+              This sheet is missing from the binding. The article or page you requested may have been moved, renamed, or never went to press.
+            </p>
+          </header>
 
-  .cup-svg {
-    animation: gentle-steam 3s ease-in-out infinite;
-  }
+          <!-- Red Risograph Postmark SVG -->
+          <svg class="erratum-postmark" viewBox="0 0 420 200" aria-hidden="true">
+            <defs>
+              <path
+                id="pm-ring-404"
+                d="M310 100 m-74 0 a74 74 0 1 1 148 0 a74 74 0 1 1 -148 0"
+              />
+            </defs>
+            {postmarkWaves.map((d) => <path class="pm-wave" d={d} />)}
+            <circle class="pm-rule" cx="310" cy="100" r="92" />
+            <circle class="pm-rule pm-thin" cx="310" cy="100" r="58" />
+            <text class="pm-ring">
+              <textPath href="#pm-ring-404" startOffset="0" textLength="458" lengthAdjust="spacing">
+                MO&apos;S ARTICLES ✶ ERRATUM ✶ MISSING PLATE ✶
+              </textPath>
+            </text>
+            <text class="pm-mid" x="310" y="94" text-anchor="middle">STATUS</text>
+            <text class="pm-mid pm-yr" x="310" y="124" text-anchor="middle">404</text>
+          </svg>
 
-  @keyframes gentle-steam {
-    0%, 100% {
-      transform: translateY(0);
-    }
-    50% {
-      transform: translateY(-4px);
-    }
-  }
+          <div class="erratum-actions">
+            <a href={homeUrl} class="single-turn-card erratum-return-card">
+              <span class="single-turn-kicker">&larr; Return to Open Book</span>
+              <strong class="single-turn-title">Browse All Articles in {siteConfig.name}</strong>
+            </a>
+          </div>
 
-  .status-code {
-    font-family: var(--font-code);
-    font-size: 1rem;
-    letter-spacing: 0.15em;
-    color: var(--accent);
-    text-transform: uppercase;
-    font-weight: 600;
-    margin-bottom: 0.5rem;
-  }
+          <footer class="draft-foot" aria-label="Erratum colophon">
+            <div class="press-colophon single-colophon">
+              <p class="press-colophon-note">
+                <a href={homeUrl} class="turn-prompt">
+                  &larr; Back to Cover ({siteConfig.name})
+                </a>
+                <span>{siteConfig.author} &middot; Issue 01</span>
+              </p>
+              <div class="jt-bar" aria-hidden="true">
+                <span class="jt-reg"></span>
+                {(['lt', 'dk'] as const).map((k) =>
+                  steps.map((n) => (
+                    <i style={`--c:color-mix(in srgb, var(--${k}) ${n}%, transparent)`}></i>
+                  ))
+                )}
+                <i class="jt-over"></i>
+                <span class="jt-reg"></span>
+              </div>
+              <span class="jt-slug" aria-hidden="true">
+                {siteConfig.name} &middot; erratum-404 &middot; yellow + red plates
+              </span>
+            </div>
+          </footer>
+        </div>
+      </article>
+    </main>
 
-  .not-found-title {
-    font-size: 2.25rem;
-    margin-top: 0;
-    margin-bottom: 1rem;
-    color: var(--text);
-  }
-
-  .not-found-message {
-    color: var(--text-muted);
-    font-size: 1.05rem;
-    line-height: 1.6;
-    margin-bottom: 2rem;
-  }
-
-  .action-buttons {
-    display: flex;
-    justify-content: center;
-    gap: 1rem;
-  }
-
-  .btn-primary {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.75rem 1.5rem;
-    background-color: var(--accent);
-    color: var(--bg);
-    border-radius: var(--radius-md, 8px);
-    text-decoration: none;
-    font-weight: 600;
-    font-size: 0.95rem;
-    transition: background-color 0.15s ease, transform 0.15s ease;
-  }
-
-  .btn-primary:hover {
-    background-color: var(--link-hover);
-    transform: translateY(-1px);
-    text-decoration: none;
-  }
-</style>
+    <script>
+      import { initBookSingleArticle } from '../scripts/book-flip-three';
+      initBookSingleArticle();
+      document.addEventListener('astro:page-load', () => {
+        initBookSingleArticle();
+      });
+    </script>
+  </body>
+</html>

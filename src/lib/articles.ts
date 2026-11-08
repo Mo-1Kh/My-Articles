@@ -167,6 +167,9 @@ async function computeArticles(): Promise<Article[]> {
     if (!fs.existsSync(resolvedFilePath) && fs.existsSync(`${resolvedFilePath}.md`)) {
       resolvedFilePath = `${resolvedFilePath}.md`;
     }
+    if (!fs.existsSync(resolvedFilePath)) {
+      continue;
+    }
 
     const dates = resolveArticleDates(resolvedFilePath, {
       published: entry.data?.published ?? entry.data?.publishDate,

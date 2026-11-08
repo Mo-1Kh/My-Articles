@@ -1,60 +1,94 @@
 ---
-// [category]/[slug].astro - Full Article Page with Obsidian rendering per Section 9
-import BaseLayout from '../../layouts/BaseLayout.astro';
-import { getGroupedCategories, slugify, type Article } from '../../lib/articles';
+/**
+ * src/pages/[category]/[slug].astro
+ * Single Article Page in the Risograph Book UI (_fragments style)
+ * - Uses _fragments single-sheet newsprint layout (.single-page / .single-paper / .prose-article)
+ * - Uses _fragments yellow-screen + spot-ink code blocks
+ * - Plain category label (no category hub pages)
+ * - View Transitions between Home (/) and articles, and between Previous / Next articles
+ */
+import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource/source-serif-4/400.css';
+import '@fontsource/source-serif-4/600.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
+import '../../styles/book-riso.css';
+
+import { ClientRouter } from 'astro:transitions';
 import { render } from 'astro:content';
-import { getPath, getCanonicalUrl } from '../../../site.config';
-import { getReadingStats } from '../../lib/reading-time';
-import { generateExcerpt } from '../../lib/excerpt';
-import ImageLightbox from '../../components/ImageLightbox.astro';
+import SEO from '../../components/SEO.astro';
+import Analytics from '../../components/Analytics.astro';
+import RisoInks from '../../components/book/RisoInks.astro';
 import ReadingProgressBar from '../../components/ReadingProgressBar.astro';
 import CodeBlockEnhancer from '../../components/CodeBlockEnhancer.astro';
 import HeadingAnchors from '../../components/HeadingAnchors.astro';
 import BackToTop from '../../components/BackToTop.astro';
 import ExternalLinks from '../../components/ExternalLinks.astro';
-import Comments from '../../components/Comments.astro';
+import ImageLightbox from '../../components/ImageLightbox.astro';
+import MermaidEnhancer from '../../components/MermaidEnhancer.astro';
+import { getGroupedCategories, type Article } from '../../lib/articles';
+import type { RisoInk } from '../../lib/book-pagination';
+import { getReadingStats } from '../../lib/reading-time';
+import { generateExcerpt } from '../../lib/excerpt';
+import { siteConfig, getPath, getCanonicalUrl } from '../../../site.config';
 
 export async function getStaticPaths() {
   const categories = await getGroupedCategories();
-  const paths = [];
+  // Flatten all articles in the exact order they appear in the Book Table of Contents
+  const orderedArticles: Article[] = categories.flatMap((cat) => cat.articles);
 
-  for (const cat of categories) {
-    // cat.articles are already sorted oldest to newest per Section 7
-    for (let i = 0; i < cat.articles.length; i++) {
-      const article = cat.articles[i];
-      const prev = i > 0 ? cat.articles[i - 1] : null;
-      const next = i < cat.articles.length - 1 ? cat.articles[i + 1] : null;
+  return orderedArticles.map((article, idx) => {
+    const prev = idx > 0 ? orderedArticles[idx - 1] : null;
+    const next = idx < orderedArticles.length - 1 ? orderedArticles[idx + 1] : null;
 
-      paths.push({
-        params: {
-          category: article.categorySlug,
-          slug: article.slug,
-        },
-        props: {
-          article,
-          prevArticle: prev ? { title: prev.title, url: prev.url } : null,
-          nextArticle: next ? { title: next.title, url: next.url } : null,
-        },
-      });
-    }
-  }
+    return {
+      params: {
+        category: article.categorySlug,
+        slug: article.slug,
+      },
+      props: {
+        article,
+        articleIndex: idx,
+        prevArticle: prev
+          ? {
+              title: prev.title,
+              category: prev.category,
+              url: getPath(`/${prev.categorySlug}/${prev.slug}/`),
+            }
+          : null,
+        nextArticle: next
+          ? {
+              title: next.title,
+              category: next.category,
+              url: getPath(`/${next.categorySlug}/${next.slug}/`),
+            }
+          : null,
+      },
+    };
+  });
+}
 
-  return paths;
+interface NavArticle {
+  title: string;
+  category: string;
+  url: string;
 }
 
 interface Props {
   article: Article;
-  prevArticle: { title: string; url: string } | null;
-  nextArticle: { title: string; url: string } | null;
+  articleIndex: number;
+  prevArticle: NavArticle | null;
+  nextArticle: NavArticle | null;
 }
 
-const { article, prevArticle, nextArticle } = Astro.props;
-const { Content } = await render(article.entry);
+const { article, articleIndex, prevArticle, nextArticle } = Astro.props;
+const { Content, headings } = await render(article.entry);
+
+// Filter H2 and H3 headings for the sticky right-margin TOC (ported from _fragments pages.ts)
+const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
 
 const readingStats = getReadingStats(article.rawBody);
-const readingTime = readingStats.text;
 
-// Section 10: Fall back to auto-excerpt (~155 chars) if description not in frontmatter
 const metaDescription =
   article.description && article.description.trim() !== ''
     ? article.description
@@ -63,16 +97,35 @@ const metaDescription =
 const canonicalUrl = getCanonicalUrl(`/${article.categorySlug}/${article.slug}/`);
 const ogImageUrl = `/og/${article.categorySlug}/${article.slug}.png`;
 
-// Accurate math detection: display math $$...$$, \(...\), \[...\], or inline $...$ (avoids prices/shell vars)
 const cleanBodyForMath = article.rawBody.replace(/```[\s\S]*?```/g, '').replace(/`[^`]*`/g, '');
 const hasMath = /\$\$[\s\S]+?\$\$|\\\(.*?\\\)|\\\[[\s\S]+?\\\]|(?<![\\\w])\$[^\s$][^$\n]*?\$(?!\d)/.test(
   cleanBodyForMath
 );
-const hasMermaid = /```mermaid\b/.test(article.rawBody);
 
 const katexCssUrl = getPath('/vendor/katex/katex.min.css');
 const homeUrl = getPath('/');
-const categoryUrl = getPath(`/${article.categorySlug}/`);
+
+// Deterministic spot-ink pair & misregistration offsets per article (ported from _fragments pages.ts)
+const INK_PAIRS: [RisoInk, RisoInk][] = [
+  ['yellow', 'blue'],
+  ['yellow', 'red'],
+  ['blue', 'black'],
+  ['red', 'black'],
+];
+const [lt, dk] = INK_PAIRS[articleIndex % INK_PAIRS.length];
+const OFFSETS = [
+  { mx: '1.55px', my: '-1.15px' },
+  { mx: '-1.45px', my: '1.20px' },
+  { mx: '1.30px', my: '1.35px' },
+  { mx: '-1.50px', my: '-1.10px' },
+];
+const { mx, my } = OFFSETS[articleIndex % OFFSETS.length];
+
+// Dynamic display title size formula ported from _fragments/src/render/pages.ts
+function titleSize(title: string): string {
+  const vw = Math.min(11.5, Math.max(5.2, 102 / Math.pow(Math.max(1, title.length), 0.68))).toFixed(2);
+  return `--fs:clamp(40px, ${vw}vw, 128px)`;
+}
 
 function formatDate(date: Date): string {
   const y = date.getUTCFullYear();
@@ -80,625 +133,178 @@ function formatDate(date: Date): string {
   const d = String(date.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
+
+const steps = [100, 70, 40, 15];
 ---
 
-<BaseLayout
-  title={article.title}
-  description={metaDescription}
-  canonicalUrl={canonicalUrl}
-  ogType="article"
-  ogImage={ogImageUrl}
-  publishedTime={article.publishedDate}
-  modifiedTime={article.modifiedDate}
-  category={article.category}
-  tags={article.tags}
-  lang={article.lang}
-  dir={article.dir}
-  wordCount={readingStats.wordCount}
-  readingMinutes={readingStats.minutes}
->
-  <Fragment slot="head">
+<!doctype html>
+<html lang={article.lang} dir={article.dir}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f0ede6" />
+    <SEO
+      title={article.title}
+      description={metaDescription}
+      canonicalUrl={canonicalUrl}
+      ogType="article"
+      ogImage={ogImageUrl}
+      faviconSvg="/book-favicon.svg"
+      publishedTime={article.publishedDate}
+      modifiedTime={article.modifiedDate}
+      category={article.category}
+      tags={article.tags}
+      lang={article.lang}
+      wordCount={readingStats.wordCount}
+      readingMinutes={readingStats.minutes}
+    />
     {hasMath && <link rel="stylesheet" href={katexCssUrl} />}
-  </Fragment>
+    <ClientRouter />
+    <Analytics />
+  </head>
+  <body class="book-ui book-article-ui">
+    <RisoInks />
+    <ReadingProgressBar />
 
-  <ReadingProgressBar />
-
-  <article class="container article-page">
-    {(article.draft || article.isScheduled) && (
-      <aside class="preview-banner" role="status">
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="10"></circle>
-          <line x1="12" y1="8" x2="12" y2="12"></line>
-          <line x1="12" y1="16" x2="12.01" y2="16"></line>
-        </svg>
-        <span>
-          <strong>Preview Mode:</strong> {article.draft ? 'This article has draft: true and is only visible in preview mode.' : `Scheduled post (releases on ${formatDate(article.publishedDate)}).`}
-        </span>
-      </aside>
-    )}
-
-    <header class="article-header">
-      <nav class="breadcrumbs" aria-label="Breadcrumb">
-        <ol class="breadcrumb-list">
-          <li><a href={homeUrl}>Home</a></li>
-          <li aria-hidden="true" class="breadcrumb-sep">&rsaquo;</li>
-          <li><a href={categoryUrl}>{article.category}</a></li>
-          <li aria-hidden="true" class="breadcrumb-sep">&rsaquo;</li>
-          <li aria-current="page" class="breadcrumb-current" title={article.title}>{article.title}</li>
-        </ol>
+    <main
+      class="single-page single-post single-draft"
+      style={`--lt:var(--${lt});--dk:var(--${dk});--mx:${mx};--my:${my};--lx:-8px;--ly:5px`}
+    >
+      <nav class="single-nav" aria-label="Book navigation">
+        <a href={homeUrl} class="single-nav-back">
+          &larr; {siteConfig.name}, Issue 01
+        </a>
+        {(prevArticle || nextArticle) && (
+          <div class="single-nav-right">
+            {prevArticle && (
+              <a href={prevArticle.url} class="single-nav-step" title={`Previous: ${prevArticle.title}`}>
+                &larr; Prev Piece
+              </a>
+            )}
+            {nextArticle && (
+              <a href={nextArticle.url} class="single-nav-step" title={`Next: ${nextArticle.title}`}>
+                Next Piece &rarr;
+              </a>
+            )}
+          </div>
+        )}
       </nav>
 
-      <div class="article-meta">
-        <a href={categoryUrl} class="meta-category">{article.category}</a>
-        <span class="meta-sep">&bull;</span>
-        <time datetime={article.publishedDate.toISOString()} class="meta-date">
-          {formatDate(article.publishedDate)}
-        </time>
-        {article.modifiedDate && (
-          <>
-            <span class="meta-sep">&bull;</span>
-            <span class="meta-modified">
-              Modified <time datetime={article.modifiedDate.toISOString()}>{formatDate(article.modifiedDate)}</time>
-            </span>
-          </>
-        )}
-        <span class="meta-sep">&bull;</span>
-        <span class="meta-reading-time">{readingTime}</span>
-      </div>
+      <article class="sheet single-sheet paper-newsprint" data-kind="piece">
+        <div class="single-paper">
+          <span class="running" aria-hidden="true">
+            {siteConfig.name} &middot; {article.category}
+          </span>
 
-      <h1 class="article-title">{article.title}</h1>
+          {(article.draft || article.isScheduled) && (
+            <p class="stamp-mark single-preview-stamp" role="status">
+              <span>{article.draft ? 'Draft Proof' : 'Scheduled Proof'}</span>
+              <span>{formatDate(article.publishedDate)}</span>
+            </p>
+          )}
 
-      {article.tags.length > 0 && (
-        <ul class="article-tags" aria-label="Article tags">
-          {article.tags.map((tag) => (
-            <li>
-              <a href={getPath(`/tags/${slugify(tag)}/`)} class="article-tag-pill">#{tag}</a>
-            </li>
-          ))}
-        </ul>
-      )}
-    </header>
+          <header class="single-head">
+            <p class="single-kind">{article.category}</p>
+            <h1 class="reg t-tower single-title" style={titleSize(article.title)}>
+              <span class="reg-in" data-text={article.title}>{article.title}</span>
+            </h1>
+            {article.description && <p class="draft-dek">{article.description}</p>}
+            <p class="cap single-meta">
+              <time datetime={article.publishedDate.toISOString()}>
+                {formatDate(article.publishedDate)}
+              </time>
+              {article.modifiedDate && (
+                <span>
+                  Updated{' '}
+                  <time datetime={article.modifiedDate.toISOString()}>
+                    {formatDate(article.modifiedDate)}
+                  </time>
+                </span>
+              )}
+              <span>{readingStats.minutes} minute read</span>
+            </p>
+          </header>
 
-    <div class="article-layout">
-      <div class="article-main">
-        <div class="article-body">
-          <Content />
+          <div class:list={['single-body', { 'has-toc': tocHeadings.length > 1 }]}>
+            {tocHeadings.length > 1 && (
+              <nav class="margin-toc" aria-label="In this piece">
+                <p class="cap">In this piece</p>
+                <ol>
+                  {tocHeadings.map((h) => (
+                    <li class={`toc-${h.depth}`}>
+                      <a href={`#${h.slug}`}>{h.text}</a>
+                    </li>
+                  ))}
+                </ol>
+              </nav>
+            )}
+
+            <div class="prose-article dropcap-article article-body">
+              <Content />
+            </div>
+          </div>
+
+          <footer class="draft-foot" aria-label="Article footer and navigation">
+            {(prevArticle || nextArticle) && (
+              <nav class="single-turn-nav" aria-label="Adjacent articles">
+                {prevArticle ? (
+                  <a href={prevArticle.url} class="single-turn-card is-prev" rel="prev">
+                    <span class="single-turn-kicker">&larr; Previous Piece &middot; {prevArticle.category}</span>
+                    <strong class="single-turn-title">{prevArticle.title}</strong>
+                  </a>
+                ) : (
+                  <div class="single-turn-empty" />
+                )}
+
+                {nextArticle ? (
+                  <a href={nextArticle.url} class="single-turn-card is-next" rel="next">
+                    <span class="single-turn-kicker">Next Piece &middot; {nextArticle.category} &rarr;</span>
+                    <strong class="single-turn-title">{nextArticle.title}</strong>
+                  </a>
+                ) : (
+                  <div class="single-turn-empty" />
+                )}
+              </nav>
+            )}
+
+            <div class="press-colophon single-colophon">
+              <p class="press-colophon-note">
+                <a href={homeUrl} class="turn-prompt">
+                  &larr; Return to Open Book ({siteConfig.name})
+                </a>
+                <span>{siteConfig.author} &middot; Issue 01</span>
+              </p>
+              <div class="jt-bar" aria-hidden="true">
+                <span class="jt-reg"></span>
+                {(['lt', 'dk'] as const).map((k) =>
+                  steps.map((n) => (
+                    <i style={`--c:color-mix(in srgb, var(--${k}) ${n}%, transparent)`}></i>
+                  ))
+                )}
+                <i class="jt-over"></i>
+                <span class="jt-reg"></span>
+              </div>
+              <span class="jt-slug" aria-hidden="true">
+                {siteConfig.name} &middot; {article.slug} &middot; {lt} + {dk} plates
+              </span>
+            </div>
+          </footer>
         </div>
-      </div>
-    </div>
+      </article>
+    </main>
 
-    <footer class="article-footer">
-      <!-- Previous / Next Navigation within Category -->
-      {(prevArticle || nextArticle) && (
-        <nav class="article-pagination" aria-label="Article navigation within category">
-          {prevArticle ? (
-            <a href={prevArticle.url} class="pagination-link prev" rel="prev">
-              <span class="pagination-sub">&larr; Previous</span>
-              <span class="pagination-title">{prevArticle.title}</span>
-            </a>
-          ) : (
-            <div class="pagination-empty" />
-          )}
+    <CodeBlockEnhancer />
+    <HeadingAnchors />
+    <BackToTop />
+    <ExternalLinks />
+    <ImageLightbox />
+    <MermaidEnhancer />
 
-          {nextArticle ? (
-            <a href={nextArticle.url} class="pagination-link next" rel="next">
-              <span class="pagination-sub">Next &rarr;</span>
-              <span class="pagination-title">{nextArticle.title}</span>
-            </a>
-          ) : (
-            <div class="pagination-empty" />
-          )}
-        </nav>
-      )}
-
-      <div class="home-return">
-        <a href={homeUrl} class="back-home-link">&larr; Back to all articles</a>
-      </div>
-
-      <!-- Section 11: Comments (Giscus) -->
-      <Comments
-        articleCommentsEnabled={article.comments !== false}
-        term={`${article.categorySlug}/${article.slug}`}
-        lang={article.lang}
-      />
-    </footer>
-  </article>
-
-  {hasMermaid && (
     <script>
-      function setupMermaid() {
-        const blocks = document.querySelectorAll<HTMLElement>('pre.mermaid');
-        if (!blocks.length) return;
+      import { initBookSingleArticle } from '../../scripts/book-flip-three';
 
-        // Store original mermaid source for re-rendering on theme toggle
-        blocks.forEach((b) => {
-          if (!b.dataset.mermaidSrc) {
-            b.dataset.mermaidSrc = b.textContent || '';
-          }
-        });
-
-        let mermaidModulePromise: Promise<typeof import('mermaid')> | null = null;
-
-        async function renderDiagrams() {
-          if (!mermaidModulePromise) {
-            mermaidModulePromise = import('mermaid');
-          }
-          const { default: mermaid } = await mermaidModulePromise;
-          const isDark = document.documentElement.getAttribute('data-theme') === 'espresso';
-          mermaid.initialize({
-            startOnLoad: false,
-            theme: isDark ? 'dark' : 'neutral',
-            fontFamily: 'inherit',
-          });
-          blocks.forEach((b) => {
-            if (b.dataset.mermaidSrc) {
-              b.removeAttribute('data-processed');
-              b.textContent = b.dataset.mermaidSrc;
-            }
-          });
-          await mermaid.run({ nodes: blocks });
-        }
-
-        const io = new IntersectionObserver(
-          (entries) => {
-            if (!entries.some((e) => e.isIntersecting)) return;
-            io.disconnect();
-            renderDiagrams();
-          },
-          { rootMargin: '400px' }
-        );
-
-        blocks.forEach((b) => io.observe(b));
-        window.addEventListener('theme-change', renderDiagrams);
-      }
-
-      setupMermaid();
+      initBookSingleArticle();
+      document.addEventListener('astro:page-load', initBookSingleArticle);
     </script>
-  )}
-
-  <CodeBlockEnhancer />
-  <HeadingAnchors />
-  <BackToTop />
-  <ExternalLinks />
-  <ImageLightbox />
-</BaseLayout>
-
-<style>
-  .article-page {
-    width: 100%;
-    min-width: 0;
-    max-width: 720px;
-    padding-top: 1.5rem;
-    padding-bottom: 5rem;
-    transition: max-width 0.2s ease;
-  }
-
-  .preview-banner {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.75rem 1rem;
-    margin-bottom: 2rem;
-    border-radius: var(--radius-md);
-    background-color: var(--callout-warning-bg);
-    border: 1px solid var(--callout-warning-border);
-    color: var(--callout-warning-border);
-    font-size: 0.9rem;
-    font-family: var(--font-body);
-  }
-
-  .preview-banner svg {
-    flex-shrink: 0;
-  }
-
-  .article-layout {
-    display: block;
-    position: relative;
-    width: 100%;
-    min-width: 0;
-    max-width: 720px;
-    margin-left: auto;
-    margin-right: auto;
-  }
-
-  .article-main {
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .article-header {
-    max-width: 720px;
-    margin-left: auto;
-    margin-right: auto;
-    margin-bottom: 2.75rem;
-    padding-bottom: 1.75rem;
-    border-bottom: 1px solid var(--border-muted);
-  }
-
-  .breadcrumbs {
-    margin-bottom: 0.85rem;
-  }
-
-  .breadcrumb-list {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem;
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    font-family: var(--font-code);
-    font-size: 0.8rem;
-    color: var(--text-muted);
-  }
-
-  .breadcrumb-list li {
-    margin: 0;
-  }
-
-  .breadcrumb-list a {
-    color: var(--text-muted);
-    text-decoration: none;
-  }
-
-  .breadcrumb-list a:hover {
-    color: var(--accent);
-    text-decoration: underline;
-  }
-
-  .breadcrumb-sep {
-    opacity: 0.6;
-  }
-
-  .breadcrumb-current {
-    color: var(--text);
-    font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    max-width: 32ch;
-  }
-
-  .article-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    font-family: var(--font-code);
-    font-size: 0.85rem;
-    color: var(--text-muted);
-    margin-bottom: 1rem;
-  }
-
-  .meta-category {
-    color: var(--accent);
-    font-weight: 600;
-    text-decoration: none;
-  }
-
-  .meta-category:hover {
-    text-decoration: underline;
-  }
-
-  .meta-sep {
-    color: var(--border);
-    opacity: 0.8;
-  }
-
-  .article-title {
-    margin: 0;
-    font-size: clamp(1.6rem, 6vw, 2.35rem);
-    line-height: 1.25;
-    letter-spacing: -0.015em;
-    overflow-wrap: break-word;
-    hyphens: auto;
-  }
-
-  .article-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.45rem;
-    list-style: none;
-    margin: 1rem 0 0 0;
-    padding: 0;
-  }
-
-  .article-tags li {
-    margin: 0;
-  }
-
-  .article-tag-pill {
-    display: inline-block;
-    font-family: var(--font-code);
-    font-size: 0.8rem;
-    color: var(--text-muted);
-    background-color: var(--surface);
-    border: 1px solid var(--border);
-    padding: 0.15rem 0.55rem;
-    border-radius: 4px;
-    text-decoration: none;
-    transition: border-color 0.15s ease, color 0.15s ease;
-  }
-
-  .article-tag-pill:hover {
-    color: var(--accent);
-    border-color: var(--accent);
-  }
-
-  .article-body {
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    line-height: var(--line-height-base, 1.75);
-    font-size: 1.05rem;
-    overflow-wrap: break-word;
-  }
-
-  .article-body :global(a) {
-    overflow-wrap: anywhere;
-  }
-
-  /* Obsidian Wikilinks */
-  .article-body :global(.wikilink) {
-    color: var(--link);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    font-weight: 500;
-  }
-
-  .article-body :global(.wikilink:hover) {
-    color: var(--link-hover);
-  }
-
-  .article-body :global(.wikilink-broken) {
-    color: var(--text-muted);
-    border-bottom: 1px dashed var(--border);
-    cursor: help;
-  }
-
-  /* Obsidian Tags */
-  .article-body :global(.tag) {
-    display: inline-block;
-    font-family: var(--font-code);
-    font-size: 0.85em;
-    color: var(--text-muted);
-    background-color: var(--surface);
-    border: 1px solid var(--border);
-    padding: 0.1em 0.5em;
-    border-radius: 4px;
-    margin: 0 0.2em;
-    vertical-align: baseline;
-    text-decoration: none;
-    transition: border-color 0.15s ease, color 0.15s ease;
-  }
-
-  .article-body :global(a.tag:hover) {
-    color: var(--accent);
-    border-color: var(--accent);
-  }
-
-  /* Callouts styling & foldable chevrons */
-  .article-body :global(.callout) {
-    margin: 1.75em 0;
-    padding: 1rem 1.25rem;
-    border-left: 4px solid var(--border);
-    background-color: var(--surface);
-    border-radius: 4px;
-  }
-
-  .article-body :global(details.callout) {
-    padding: 0;
-  }
-
-  .article-body :global(details.callout summary.callout-title) {
-    cursor: pointer;
-    list-style: none;
-    padding: 1rem 1.25rem;
-    user-select: none;
-  }
-
-  .article-body :global(details.callout summary.callout-title::-webkit-details-marker) {
-    display: none;
-  }
-
-  .article-body :global(details.callout .callout-content) {
-    padding: 0 1.25rem 1rem 1.25rem;
-  }
-
-  .article-body :global(.callout-title) {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-family: var(--font-heading);
-    font-weight: 600;
-    margin-bottom: 0.5rem;
-  }
-
-  .article-body :global(.callout-fold-indicator) {
-    margin-left: auto;
-    display: inline-flex;
-    align-items: center;
-    transition: transform 0.2s ease;
-  }
-
-  .article-body :global(details.callout[open] .callout-fold-indicator) {
-    transform: rotate(180deg);
-  }
-
-  /* Callout themes */
-  .article-body :global(.callout[data-callout="note"]),
-  .article-body :global(.callout[data-callout="info"]) {
-    border-left-color: var(--callout-note-border);
-    background-color: var(--callout-note-bg);
-  }
-  .article-body :global(.callout[data-callout="note"] .callout-title),
-  .article-body :global(.callout[data-callout="info"] .callout-title) {
-    color: var(--callout-note-border);
-  }
-
-  .article-body :global(.callout[data-callout="tip"]),
-  .article-body :global(.callout[data-callout="hint"]) {
-    border-left-color: var(--callout-tip-border);
-    background-color: var(--callout-tip-bg);
-  }
-  .article-body :global(.callout[data-callout="tip"] .callout-title),
-  .article-body :global(.callout[data-callout="hint"] .callout-title) {
-    color: var(--callout-tip-border);
-  }
-
-  .article-body :global(.callout[data-callout="warning"]),
-  .article-body :global(.callout[data-callout="caution"]) {
-    border-left-color: var(--callout-warning-border);
-    background-color: var(--callout-warning-bg);
-  }
-  .article-body :global(.callout[data-callout="warning"] .callout-title),
-  .article-body :global(.callout[data-callout="caution"] .callout-title) {
-    color: var(--callout-warning-border);
-  }
-
-  .article-body :global(.callout[data-callout="danger"]),
-  .article-body :global(.callout[data-callout="error"]) {
-    border-left-color: var(--callout-danger-border);
-    background-color: var(--callout-danger-bg);
-  }
-  .article-body :global(.callout[data-callout="danger"] .callout-title),
-  .article-body :global(.callout[data-callout="error"] .callout-title) {
-    color: var(--callout-danger-border);
-  }
-
-  /* Task lists */
-  .article-body :global(ul.contains-task-list),
-  .article-body :global(ul:has(input[type="checkbox"])) {
-    list-style: none;
-    padding-left: 0.5rem;
-  }
-
-  .article-body :global(li.task-list-item),
-  .article-body :global(li:has(input[type="checkbox"])) {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-  }
-
-  .article-body :global(input[type="checkbox"]) {
-    accent-color: var(--accent);
-    cursor: default;
-  }
-
-  /* Footnotes */
-  .article-body :global(.footnotes) {
-    margin-top: 3rem;
-    padding-top: 1.5rem;
-    border-top: 1px solid var(--border-muted);
-    font-size: 0.9em;
-    color: var(--text-muted);
-  }
-
-  /* Mermaid Diagram */
-  .article-body :global(pre.mermaid) {
-    background: transparent;
-    border: none;
-    display: flex;
-    justify-content: center;
-    padding: 1.5rem 0;
-    overflow-x: auto;
-    max-width: 100%;
-  }
-
-  .article-body :global(pre.mermaid svg) {
-    max-width: 100%;
-    height: auto;
-  }
-
-  /* Article Footer & Pagination */
-  .article-footer {
-    width: 100%;
-    min-width: 0;
-    max-width: 720px;
-    margin-left: auto;
-    margin-right: auto;
-    margin-top: 4rem;
-    padding-top: 2rem;
-    border-top: 1px solid var(--border-muted);
-  }
-
-  .article-pagination {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1.5rem;
-    margin-bottom: 2.5rem;
-  }
-
-  .pagination-link {
-    display: flex;
-    flex-direction: column;
-    padding: 1rem 1.25rem;
-    background-color: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    text-decoration: none;
-    transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
-  }
-
-  .pagination-link:hover {
-    border-color: var(--accent);
-    background-color: var(--bg);
-    transform: translateY(-1px);
-  }
-
-  .pagination-link.next {
-    text-align: right;
-  }
-
-  .pagination-sub {
-    font-family: var(--font-code);
-    font-size: 0.75rem;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    margin-bottom: 0.25rem;
-  }
-
-  .pagination-title {
-    font-family: var(--font-heading);
-    font-size: 1rem;
-    font-weight: 600;
-    color: var(--text);
-  }
-
-  .pagination-empty {
-    visibility: hidden;
-  }
-
-  .home-return {
-    text-align: center;
-    margin-bottom: 2rem;
-  }
-
-  .back-home-link {
-    color: var(--link);
-    text-decoration: none;
-    font-weight: 500;
-  }
-
-  .back-home-link:hover {
-    color: var(--link-hover);
-    text-decoration: underline;
-  }
-
-  @media (max-width: 600px) {
-    .article-pagination {
-      grid-template-columns: 1fr;
-      gap: 1rem;
-    }
-
-    .pagination-link.next {
-      text-align: left;
-    }
-
-    .article-body :global(pre.mermaid) {
-      justify-content: flex-start;
-    }
-  }
-</style>
+  </body>
+</html>

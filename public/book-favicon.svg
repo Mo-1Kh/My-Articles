@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Spot-red misregistered shadow plate -->
+  <rect x="4" y="4" width="26" height="26" fill="#ff2925" />
+
+  <!-- Warm newsprint sheet framed in key black -->
+  <rect x="2" y="2" width="26" height="26" fill="#f0ede6" stroke="#242627" stroke-width="2" />
+
+  <!-- Yellow spot-ink header bar -->
+  <rect x="3" y="3" width="24" height="5" fill="#fbdf2f" />
+  <line x1="3" y1="8" x2="27" y2="8" stroke="#242627" stroke-width="1.5" />
+
+  <!-- Registration mark dots in header -->
+  <circle cx="6" cy="5.5" r="1.2" fill="#242627" />
+  <circle cx="24" cy="5.5" r="1.2" fill="#ff2925" />
+
+  <!-- Misregistered spot-blue under-plate of open book spread -->
+  <g transform="translate(1.25, 1.25)" opacity="0.88">
+    <path d="M5.5 11.5 L15 12.8 L24.5 11.5 L24.5 23.5 L15 24.8 L5.5 23.5 Z" fill="none" stroke="#1f6ab8" stroke-width="1.6" stroke-linejoin="miter" />
+    <line x1="15" y1="12.8" x2="15" y2="24.8" stroke="#1f6ab8" stroke-width="1.6" />
+  </g>
+
+  <!-- Open book spread (Key black plate on newsprint) -->
+  <path d="M5.5 11.5 L15 12.8 L24.5 11.5 L24.5 23.5 L15 24.8 L5.5 23.5 Z" fill="#f0ede6" stroke="#242627" stroke-width="1.75" stroke-linejoin="miter" />
+  <line x1="15" y1="12.8" x2="15" y2="24.8" stroke="#242627" stroke-width="1.75" />
+
+  <!-- Left page: spot-yellow plate + key type lines -->
+  <rect x="7.5" y="14" width="5.5" height="3" fill="#fbdf2f" />
+  <line x1="7.5" y1="19" x2="13" y2="19.6" stroke="#242627" stroke-width="1.3" />
+  <line x1="7.5" y1="21.3" x2="12" y2="21.8" stroke="#242627" stroke-width="1.3" />
+
+  <!-- Right page: spot-red & spot-blue riso rules -->
+  <line x1="17" y1="15.2" x2="22.5" y2="14.5" stroke="#ff2925" stroke-width="1.6" />
+  <line x1="17" y1="18" x2="22.5" y2="17.3" stroke="#1f6ab8" stroke-width="1.4" />
+  <line x1="17" y1="20.6" x2="21.2" y2="20.1" stroke="#242627" stroke-width="1.3" />
+</svg>

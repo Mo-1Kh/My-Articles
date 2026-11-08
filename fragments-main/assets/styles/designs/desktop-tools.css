@@ -1,0 +1,31 @@
+/* desktop-tools: its own spreads. */
+
+.dt-open { gap: 1cqw; }
+/* the agent on strings, hung from the head of the page; the title is set over its foot */
+.dt-strings { flex: none; width: 80%; margin: -1.6cqw 0 0 4%; }
+.dt-title { --fs: 6.6cqw; margin-top: -3.2cqw; position: relative; z-index: 2; }
+.dt-deck { display: flex; flex-direction: column; gap: 0.8cqw; }
+.dt-body { gap: 1.2cqw; }
+.dt-fig { flex: none; }
+.dt-fig figcaption { max-width: 92%; }
+.dt-fig-foot { margin-top: auto; }
+
+/* what the rewrite bought, as the numbers the text gives: before struck in blue, after in red */
+.dt-nums { flex: none; margin: 2.4cqw 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 2cqw; border-top: 0.35cqw solid var(--black); padding-top: 1.2cqw; }
+.dt-num { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 0.8cqw; }
+.dt-num-was {
+  font: 800 3.2cqw/1 var(--f-display); font-variation-settings: 'wdth' 70; color: var(--blue);
+  text-decoration: line-through; text-decoration-color: var(--black); text-decoration-thickness: 0.22cqw;
+}
+.dt-num-is { font: 900 8cqw/0.86 var(--f-display); font-variation-settings: 'wdth' 62; letter-spacing: -0.02em; color: var(--red); mix-blend-mode: multiply; }
+.dt-num-is small { font-size: 0.26em; letter-spacing: 0.06em; margin-left: 0.2em; color: var(--black); }
+.dt-num-what { grid-column: 1 / -1; margin-top: 0.6cqw; font: 500 var(--fs-cap)/1.25 var(--f-display); }
+.dt-nums figcaption { grid-column: 1 / -1; margin-top: 1cqw; }
+
+/* phones: one page at a time */
+@media (max-width: 760px) {
+  .zine .dt-strings { width: 100%; margin: 0; }
+  .zine .dt-title { --fs: 13vw; font-size: 13vw; margin-top: -2vw; }
+  .zine .dt-nums { grid-template-columns: 1fr; gap: 16px; margin-top: 18px; padding-top: 14px; }
+  .zine .dt-num-was { font-size: 28px; } .zine .dt-num-is { font-size: 64px; }
+}

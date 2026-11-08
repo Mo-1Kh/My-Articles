@@ -73,7 +73,7 @@ export const siteConfig: SiteConfig = {
   repoName: "My-Articles",
   isSubpathDeploy: true,
   customDomain: "",
-  defaultShareImage: "/og-default.png",
+  defaultShareImage: "/book-og-default.png",
   verification: {
     google: "",
     bing: "",
