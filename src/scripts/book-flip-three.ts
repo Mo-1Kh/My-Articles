@@ -535,10 +535,10 @@ class Book2DFlipEngine {
           );
           btn.setAttribute(
             'aria-label',
-            `Flip to ${title} (Pages ${pL}–${pR})`
+            `Flip to Pages ${pL}–${pR}`
           );
           btn.innerHTML = `
-            <span class="pagerail-label">${pL}–${pR} · ${title}</span>
+            <span class="pagerail-label">${pL}–${pR}</span>
             <span class="pagerail-tick"></span>
           `;
           btn.addEventListener('click', () => this.flipToSpread(idx), {
