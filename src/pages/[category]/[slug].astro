@@ -12,6 +12,10 @@ import '@fontsource/source-serif-4/400.css';
 import '@fontsource/source-serif-4/600.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
+import archivoWoff2 from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url';
+import sourceSerif400Woff2 from '@fontsource/source-serif-4/files/source-serif-4-latin-400-normal.woff2?url';
+import sourceSerif600Woff2 from '@fontsource/source-serif-4/files/source-serif-4-latin-600-normal.woff2?url';
+import jetbrainsMono400Woff2 from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2?url';
 import '../../styles/book-riso.css';
 
 import { ClientRouter } from 'astro:transitions';
@@ -37,55 +41,25 @@ export async function getStaticPaths() {
   // Flatten all articles in the exact order they appear in the Book Table of Contents
   const orderedArticles: Article[] = categories.flatMap((cat) => cat.articles);
 
-  return orderedArticles.map((article, idx) => {
-    const prev = idx > 0 ? orderedArticles[idx - 1] : null;
-    const next = idx < orderedArticles.length - 1 ? orderedArticles[idx + 1] : null;
-
-    return {
-      params: {
-        category: article.categorySlug,
-        slug: article.slug,
-      },
-      props: {
-        article,
-        articleIndex: idx,
-        prevArticle: prev
-          ? {
-              title: prev.title,
-              category: prev.category,
-              url: getPath(`/${prev.categorySlug}/${prev.slug}/`),
-            }
-          : null,
-        nextArticle: next
-          ? {
-              title: next.title,
-              category: next.category,
-              url: getPath(`/${next.categorySlug}/${next.slug}/`),
-            }
-          : null,
-      },
-    };
-  });
-}
-
-interface NavArticle {
-  title: string;
-  category: string;
-  url: string;
+  return orderedArticles.map((article, idx) => ({
+    params: {
+      category: article.categorySlug,
+      slug: article.slug,
+    },
+    props: {
+      article,
+      articleIndex: idx,
+    },
+  }));
 }
 
 interface Props {
   article: Article;
   articleIndex: number;
-  prevArticle: NavArticle | null;
-  nextArticle: NavArticle | null;
 }
 
-const { article, articleIndex, prevArticle, nextArticle } = Astro.props;
-const { Content, headings } = await render(article.entry);
-
-// Filter H2 and H3 headings for the sticky right-margin TOC (ported from _fragments pages.ts)
-const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
+const { article, articleIndex } = Astro.props;
+const { Content } = await render(article.entry);
 
 const readingStats = getReadingStats(article.rawBody);
 
@@ -121,10 +95,10 @@ const OFFSETS = [
 ];
 const { mx, my } = OFFSETS[articleIndex % OFFSETS.length];
 
-// Dynamic display title size formula ported from _fragments/src/render/pages.ts
+// Dynamic display title size formula scaled proportionally to --book-base-font-size
 function titleSize(title: string): string {
-  const vw = Math.min(11.5, Math.max(5.2, 102 / Math.pow(Math.max(1, title.length), 0.68))).toFixed(2);
-  return `--fs:clamp(40px, ${vw}vw, 128px)`;
+  const mult = Math.min(2.35, Math.max(1.52, 13.5 / Math.pow(Math.max(1, title.length), 0.48))).toFixed(2);
+  return `--fs:calc(var(--book-base-font-size) * ${mult})`;
 }
 
 function formatDate(date: Date): string {
@@ -143,6 +117,10 @@ const steps = [100, 70, 40, 15];
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f0ede6" />
+    <link rel="preload" as="font" type="font/woff2" href={archivoWoff2} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={sourceSerif400Woff2} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={sourceSerif600Woff2} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={jetbrainsMono400Woff2} crossorigin />
     <SEO
       title={article.title}
       description={metaDescription}
@@ -166,132 +144,143 @@ const steps = [100, 70, 40, 15];
     <RisoInks />
     <ReadingProgressBar />
 
-    <main
-      class="single-page single-post single-draft"
-      style={`--lt:var(--${lt});--dk:var(--${dk});--mx:${mx};--my:${my};--lx:-8px;--ly:5px`}
-    >
-      <nav class="single-nav" aria-label="Book navigation">
-        <a href={homeUrl} class="single-nav-back">
-          &larr; {siteConfig.name}, Issue 01
-        </a>
-        {(prevArticle || nextArticle) && (
-          <div class="single-nav-right">
-            {prevArticle && (
-              <a href={prevArticle.url} class="single-nav-step" title={`Previous: ${prevArticle.title}`}>
-                &larr; Prev Piece
-              </a>
-            )}
-            {nextArticle && (
-              <a href={nextArticle.url} class="single-nav-step" title={`Next: ${nextArticle.title}`}>
-                Next Piece &rarr;
-              </a>
-            )}
-          </div>
-        )}
-      </nav>
+    <main class="book-desk">
+      <div
+        class="book-viewport"
+        id="book-viewport"
+        data-article-book="true"
+        data-site-name={siteConfig.name}
+        data-category={article.category}
+        data-article-title={article.title}
+        data-article-slug={article.slug}
+        data-article-index={articleIndex}
+        data-home-url={homeUrl}
+      >
+        <div class="book-deck" id="deck-real" data-deck="real">
+          <section
+            class="sheet paper-newsprint is-active"
+            id="spread-0"
+            data-spread-index="0"
+            data-page-left="1"
+            data-page-right="2"
+            data-spread-title={`${article.title} (pp. 1–2)`}
+            data-title={`${article.title} (pp. 1–2)`}
+            data-kind="piece"
+            aria-label={`${article.title}, pages 1 and 2`}
+            style={`--lt:var(--${lt});--dk:var(--${dk});--mx:${mx};--my:${my};--lx:-8px;--ly:5px`}
+          >
+            <div class="spread spread-article">
+              <!-- Left Page (Page 1): Article Header + Opening Prose -->
+              <div class="pg pg-l article-page" data-page-number="1">
+                <div class="article-page-top">
+                  <span class="running running-l">
+                    <a href={homeUrl} class="running-link">
+                      &larr; {siteConfig.name} &middot; Issue 01
+                    </a>
+                  </span>
+                </div>
 
-      <article class="sheet single-sheet paper-newsprint" data-kind="piece">
-        <div class="single-paper">
-          <span class="running" aria-hidden="true">
-            {siteConfig.name} &middot; {article.category}
-          </span>
+                <div class="article-page-flow" data-page-flow="1">
+                  {(article.draft || article.isScheduled) && (
+                    <p class="stamp-mark single-preview-stamp" role="status">
+                      <span>{article.draft ? 'Draft Proof' : 'Scheduled Proof'}</span>
+                      <span>{formatDate(article.publishedDate)}</span>
+                    </p>
+                  )}
 
-          {(article.draft || article.isScheduled) && (
-            <p class="stamp-mark single-preview-stamp" role="status">
-              <span>{article.draft ? 'Draft Proof' : 'Scheduled Proof'}</span>
-              <span>{formatDate(article.publishedDate)}</span>
-            </p>
-          )}
+                  <header class="single-head article-book-head" id="article-book-head">
+                    <p class="single-kind">{article.category}</p>
+                    <h1 class="reg t-tower single-title" style={titleSize(article.title)}>
+                      <span class="reg-in" data-text={article.title}>{article.title}</span>
+                    </h1>
+                    {article.description && <p class="draft-dek">{article.description}</p>}
+                    <p class="cap single-meta">
+                      <time datetime={article.publishedDate.toISOString()}>
+                        {formatDate(article.publishedDate)}
+                      </time>
+                      {article.modifiedDate && (
+                        <span>
+                          Updated{' '}
+                          <time datetime={article.modifiedDate.toISOString()}>
+                            {formatDate(article.modifiedDate)}
+                          </time>
+                        </span>
+                      )}
+                      <span>{readingStats.minutes} minute read</span>
+                    </p>
+                  </header>
 
-          <header class="single-head">
-            <p class="single-kind">{article.category}</p>
-            <h1 class="reg t-tower single-title" style={titleSize(article.title)}>
-              <span class="reg-in" data-text={article.title}>{article.title}</span>
-            </h1>
-            {article.description && <p class="draft-dek">{article.description}</p>}
-            <p class="cap single-meta">
-              <time datetime={article.publishedDate.toISOString()}>
-                {formatDate(article.publishedDate)}
-              </time>
-              {article.modifiedDate && (
-                <span>
-                  Updated{' '}
-                  <time datetime={article.modifiedDate.toISOString()}>
-                    {formatDate(article.modifiedDate)}
-                  </time>
-                </span>
-              )}
-              <span>{readingStats.minutes} minute read</span>
-            </p>
-          </header>
+                  <div
+                    class="prose-article dropcap-article article-body"
+                    id="article-prose-root"
+                    data-prose-page="1"
+                  >
+                    <Content />
+                  </div>
+                </div>
 
-          <div class:list={['single-body', { 'has-toc': tocHeadings.length > 1 }]}>
-            {tocHeadings.length > 1 && (
-              <nav class="margin-toc" aria-label="In this piece">
-                <p class="cap">In this piece</p>
-                <ol>
-                  {tocHeadings.map((h) => (
-                    <li class={`toc-${h.depth}`}>
-                      <a href={`#${h.slug}`}>{h.text}</a>
-                    </li>
-                  ))}
-                </ol>
-              </nav>
-            )}
-
-            <div class="prose-article dropcap-article article-body">
-              <Content />
-            </div>
-          </div>
-
-          <footer class="draft-foot" aria-label="Article footer and navigation">
-            {(prevArticle || nextArticle) && (
-              <nav class="single-turn-nav" aria-label="Adjacent articles">
-                {prevArticle ? (
-                  <a href={prevArticle.url} class="single-turn-card is-prev" rel="prev">
-                    <span class="single-turn-kicker">&larr; Previous Piece &middot; {prevArticle.category}</span>
-                    <strong class="single-turn-title">{prevArticle.title}</strong>
-                  </a>
-                ) : (
-                  <div class="single-turn-empty" />
-                )}
-
-                {nextArticle ? (
-                  <a href={nextArticle.url} class="single-turn-card is-next" rel="next">
-                    <span class="single-turn-kicker">Next Piece &middot; {nextArticle.category} &rarr;</span>
-                    <strong class="single-turn-title">{nextArticle.title}</strong>
-                  </a>
-                ) : (
-                  <div class="single-turn-empty" />
-                )}
-              </nav>
-            )}
-
-            <div class="press-colophon single-colophon">
-              <p class="press-colophon-note">
-                <a href={homeUrl} class="turn-prompt">
-                  &larr; Return to Open Book ({siteConfig.name})
-                </a>
-                <span>{siteConfig.author} &middot; Issue 01</span>
-              </p>
-              <div class="jt-bar" aria-hidden="true">
-                <span class="jt-reg"></span>
-                {(['lt', 'dk'] as const).map((k) =>
-                  steps.map((n) => (
-                    <i style={`--c:color-mix(in srgb, var(--${k}) ${n}%, transparent)`}></i>
-                  ))
-                )}
-                <i class="jt-over"></i>
-                <span class="jt-reg"></span>
+                <div class="article-page-bottom">
+                  <span class="folio folio-l" aria-hidden="true">1</span>
+                  <div class="article-turn-slot" data-turn-slot="left"></div>
+                </div>
               </div>
-              <span class="jt-slug" aria-hidden="true">
-                {siteConfig.name} &middot; {article.slug} &middot; {lt} + {dk} plates
-              </span>
+
+              <!-- Right Page (Page 2): Continuation Prose and/or End-of-Piece Colophon -->
+              <div class="pg pg-r article-page" data-page-number="2">
+                <div class="article-page-top is-right">
+                  <span class="running" aria-hidden="true">
+                    {siteConfig.name} &middot; {article.category}
+                  </span>
+                </div>
+
+                <div class="article-page-flow" data-page-flow="2">
+                  <div class="prose-article article-body" data-prose-page="2"></div>
+                </div>
+
+                <footer
+                  class="draft-foot article-book-foot"
+                  id="article-book-foot"
+                  aria-label="Article colophon"
+                >
+                  <div class="press-colophon single-colophon">
+                    <p class="press-colophon-note">
+                      <a href={homeUrl} class="turn-prompt">
+                        &larr; Return to Open Book ({siteConfig.name})
+                      </a>
+                      <span>{siteConfig.author} &middot; Issue 01</span>
+                    </p>
+                    <div class="jt-bar" aria-hidden="true">
+                      <span class="jt-reg"></span>
+                      {(['lt', 'dk'] as const).map((k) =>
+                        steps.map((n) => (
+                          <i style={`--c:color-mix(in srgb, var(--${k}) ${n}%, transparent)`}></i>
+                        ))
+                      )}
+                      <i class="jt-over"></i>
+                      <span class="jt-reg"></span>
+                    </div>
+                    <span class="jt-slug" aria-hidden="true">
+                      {siteConfig.name} &middot; {article.slug} &middot; {lt} + {dk} plates
+                    </span>
+                  </div>
+                </footer>
+
+                <div class="article-page-bottom">
+                  <div class="article-turn-slot is-right" data-turn-slot="right" hidden></div>
+                  <span class="folio folio-r" aria-hidden="true">2</span>
+                </div>
+              </div>
+
+              <!-- Spine Gutter -->
+              <div class="gutter" aria-hidden="true"></div>
             </div>
-          </footer>
+          </section>
         </div>
-      </article>
+      </div>
     </main>
+
+    <!-- Right-margin Page Rail Ticks -->
+    <nav class="pagerail" id="book-pagerail" aria-label="Article spreads"></nav>
 
     <CodeBlockEnhancer />
     <HeadingAnchors />
@@ -301,10 +290,16 @@ const steps = [100, 70, 40, 15];
     <MermaidEnhancer />
 
     <script>
-      import { initBookSingleArticle } from '../../scripts/book-flip-three';
+      import { initBookArticlePagination, initBookFlipEngine } from '../../scripts/book-flip';
 
-      initBookSingleArticle();
-      document.addEventListener('astro:page-load', initBookSingleArticle);
+      function bootArticleBook() {
+        initBookFlipEngine();
+        initBookArticlePagination();
+      }
+
+      bootArticleBook();
+      document.addEventListener('astro:after-swap', bootArticleBook);
+      document.addEventListener('astro:page-load', bootArticleBook);
     </script>
   </body>
 </html>

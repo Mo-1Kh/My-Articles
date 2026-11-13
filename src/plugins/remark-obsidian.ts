@@ -6,6 +6,7 @@ import path from 'node:path';
 import { getPath } from '../../site.config.js';
 import { slugify, slugifyHeading } from '../lib/slug.js';
 import { scanAndOptimizeImages, resolveImage, type OptimizedImageInfo } from '../lib/images.js';
+import { renderMermaidDiagramsAtBuildTime, hashMermaidSource } from '../lib/mermaid-build.js';
 
 interface WikiTarget {
   categorySlug: string;
@@ -60,7 +61,7 @@ function renderResponsiveFigure(
     ? `(max-width: ${explicitWidth + 32}px) calc(100vw - 2rem), ${explicitWidth}px`
     : '(min-width: 760px) 720px, calc(100vw - 2rem)';
 
-  const styleParts: string[] = [];
+  const styleParts: string[] = [`aspect-ratio: ${renderWidth} / ${renderHeight}`];
   if (imgInfo.placeholder) {
     styleParts.push(`background: url(${imgInfo.placeholder}) center/cover no-repeat`);
   }
@@ -231,7 +232,10 @@ export function remarkObsidian(this: any) {
   if (this && typeof this.parser === 'function') {
     const origParser = this.parser;
     this.parser = function (doc: string, file: any) {
-      const cleaned = String(doc).replace(/%%[\s\S]*?%%/g, '');
+      const cleaned = String(doc).replace(
+        /(^|\r?\n)(`{3,}|~{3,})[\s\S]*?\2|%%[\s\S]*?%%/g,
+        (match, _prefix, fence) => (fence ? match : '')
+      );
       return origParser.call(this, cleaned, file);
     };
   }
@@ -268,15 +272,52 @@ export function remarkObsidian(this: any) {
 
     const earlyTopLevelNodes = new Set(Array.isArray(tree.children) ? tree.children.slice(0, 3) : []);
 
-    // 2. Intercept mermaid code blocks before Shiki syntax highlighter touches them
+    // 2. Pre-render mermaid code blocks to static inline <svg> at build time (4.1)
+    const mermaidTargets: Array<{ parent: any; index: number; src: string }> = [];
     visit(tree, 'code', (node: any, index: any, parent: any) => {
       if (node.lang === 'mermaid' && parent && typeof index === 'number') {
-        parent.children[index] = {
-          type: 'html',
-          value: `<pre class="mermaid">${escapeHtml(node.value)}</pre>`,
-        };
+        mermaidTargets.push({ parent, index, src: String(node.value || '').trim() });
       }
     });
+
+    if (mermaidTargets.length > 0) {
+      const svgCache = await renderMermaidDiagramsAtBuildTime(
+        mermaidTargets.map((t) => t.src)
+      );
+      for (const target of mermaidTargets) {
+        const hash = hashMermaidSource(target.src);
+        const rawSvg = svgCache.get(hash);
+        let packedHtml = '';
+        if (rawSvg) {
+          const openMatch = rawSvg.match(/^<svg\b([^>]*)>/i);
+          let sizerSvg = '';
+          if (openMatch) {
+            const attrs = openMatch[1];
+            const vbMatch = attrs.match(
+              /\bviewBox=["']\s*([-\d.]+)\s+([-\d.]+)\s+([\d.]+)\s+([\d.]+)\s*["']/i
+            );
+            if (vbMatch) {
+              const minX = vbMatch[1];
+              const minY = vbMatch[2];
+              const vw = parseFloat(vbMatch[3]);
+              const vh = parseFloat(vbMatch[4]);
+              if (vw > 0 && vh > 0) {
+                sizerSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minY} ${vw} ${vh}" width="${vw}" height="${vh}" style="max-width: ${vw}px;" aria-hidden="true"></svg>`;
+              }
+            }
+          }
+          packedHtml = sizerSvg
+            ? `<pre class="mermaid" data-mermaid-rendered="true">${sizerSvg}<template class="mermaid-tpl">${rawSvg}</template></pre>`
+            : `<pre class="mermaid" data-mermaid-rendered="true">${rawSvg}</pre>`;
+        } else {
+          packedHtml = `<pre class="mermaid">${escapeHtml(target.src)}</pre>`;
+        }
+        target.parent.children[target.index] = {
+          type: 'html',
+          value: packedHtml,
+        };
+      }
+    }
 
     // 3. Process text nodes for ==highlights==, [[wikilinks]], ![[embeds]], and #tags
     visit(tree, 'paragraph', (paragraphNode: any) => {

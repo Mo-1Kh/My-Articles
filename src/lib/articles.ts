@@ -163,9 +163,21 @@ async function computeArticles(): Promise<Article[]> {
     const finalSlug = slugify(entry.data?.slug || fallbackSlug);
 
     // Resolve real Git dates with caching, overrides, minor exemption, and future-dated suppression
-    let resolvedFilePath = path.join(process.cwd(), 'content', entry.id);
+    let resolvedFilePath = entry.filePath
+      ? path.resolve(process.cwd(), entry.filePath)
+      : path.join(process.cwd(), 'content', entry.id);
     if (!fs.existsSync(resolvedFilePath) && fs.existsSync(`${resolvedFilePath}.md`)) {
       resolvedFilePath = `${resolvedFilePath}.md`;
+    }
+    if (!fs.existsSync(resolvedFilePath)) {
+      const dir = path.dirname(resolvedFilePath);
+      const targetLower = `${path.basename(resolvedFilePath).replace(/\.md$/i, '').toLowerCase()}.md`;
+      if (fs.existsSync(dir)) {
+        const match = fs.readdirSync(dir).find((f) => f.toLowerCase() === targetLower);
+        if (match) {
+          resolvedFilePath = path.join(dir, match);
+        }
+      }
     }
     if (!fs.existsSync(resolvedFilePath)) {
       continue;
@@ -202,7 +214,7 @@ async function computeArticles(): Promise<Article[]> {
       .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, '')
       .replace(/`[^`\n]*`/g, '');
     const inlineTagMatches = [
-      ...bodyWithoutCodeOrComments.matchAll(/(?<=\s|^)#([\p{L}\p{N}_/-]+)(?=\s|$|[.,;:!?])/gu),
+      ...bodyWithoutCodeOrComments.matchAll(/(?<=\s|^)#(\p{L}[\p{L}\p{N}_/-]*)(?=\s|$|[.,;:!?])/gu),
     ].map((m) => m[1]);
     const tags = Array.from(new Set([...frontmatterTags, ...inlineTagMatches]));
 

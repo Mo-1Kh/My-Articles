@@ -12,6 +12,9 @@ export default defineConfig({
   base: getBasePath(),
   trailingSlash: 'always',
   output: 'static',
+  devToolbar: {
+    enabled: false,
+  },
   prefetch: {
     prefetchAll: true,
     defaultStrategy: 'hover',
@@ -23,11 +26,6 @@ export default defineConfig({
   server: {
     port: 4321,
     host: true,
-  },
-  vite: {
-    optimizeDeps: {
-      include: ['mermaid'],
-    },
   },
   markdown: {
     remarkPlugins: [remarkObsidian, remarkMath],

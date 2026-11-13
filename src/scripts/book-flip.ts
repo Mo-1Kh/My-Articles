@@ -1,0 +1,2693 @@
+/**
+ * src/scripts/book-flip.ts
+ * - Pure 2D Live-DOM Center-Edge Flipbook Engine (450ms scroll/button flip)
+ * - Two-Plate Risograph Print-In Text Animation (`.js-press` + `.is-printed`, ported from `_fragments/assets/scripts/press.ts`)
+ * - Pointer-Reactive Plate Misregistration (`--px`, `--py` spring physics on `.spread` and `.single-page`)
+ */
+
+type FlipDirection = 'next' | 'prev';
+
+interface Point2D {
+  x: number;
+  y: number;
+}
+
+interface ClipResult {
+  polygonCss: string;
+  intersections: Point2D[];
+}
+
+interface ActiveFlip {
+  fromIndex: number;
+  toIndex: number;
+  direction: FlipDirection;
+  progress: number; // 0 -> 1
+  startTime: number;
+  durationMs: number;
+  fromSheet: HTMLElement;
+  toSheet: HTMLElement;
+  aL: HTMLElement | null;
+  aR: HTMLElement | null;
+  bL: HTMLElement | null;
+  bR: HTMLElement | null;
+  halfW: number;
+  fullH: number;
+}
+
+/**
+ * Clips the rectangle [0, W] x [0, H] against the linear half-plane:
+ *   a * x + b * y + c <= 0
+ * using the Sutherland-Hodgman polygon clipping algorithm.
+ */
+function clipRectToHalfPlane(
+  W: number,
+  H: number,
+  a: number,
+  b: number,
+  c: number
+): ClipResult {
+  const rect: Point2D[] = [
+    { x: 0, y: 0 },
+    { x: W, y: 0 },
+    { x: W, y: H },
+    { x: 0, y: H },
+  ];
+
+  const out: Point2D[] = [];
+  const intersections: Point2D[] = [];
+  const evalLine = (p: Point2D): number => a * p.x + b * p.y + c;
+
+  for (let i = 0; i < rect.length; i++) {
+    const cur = rect[i];
+    const prev = rect[(i + rect.length - 1) % rect.length];
+    const dCur = evalLine(cur);
+    const dPrev = evalLine(prev);
+
+    const curInside = dCur <= 1e-5;
+    const prevInside = dPrev <= 1e-5;
+
+    if (curInside !== prevInside) {
+      const denom = dPrev - dCur;
+      const t = Math.abs(denom) > 1e-9 ? dPrev / denom : 0.5;
+      const pt: Point2D = {
+        x: prev.x + t * (cur.x - prev.x),
+        y: prev.y + t * (cur.y - prev.y),
+      };
+      out.push(pt);
+      intersections.push(pt);
+    }
+
+    if (curInside) {
+      out.push(cur);
+    }
+  }
+
+  if (out.length < 3) {
+    return {
+      polygonCss: 'polygon(0px 0px, 0px 0px, 0px 0px)',
+      intersections,
+    };
+  }
+
+  const pts = out
+    .map((p) => `${p.x.toFixed(2)}px ${p.y.toFixed(2)}px`)
+    .join(', ');
+  return {
+    polygonCss: `polygon(${pts})`,
+    intersections,
+  };
+}
+
+/** Smooth cubic ease-in-out for scroll/button-driven 2D page turns */
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+// 5.3 Cache matchMedia queries instead of parsing media query strings on every event
+let mqlReducedMotion: MediaQueryList | null = null;
+let mqlFinePointer: MediaQueryList | null = null;
+let mqlStackedView: MediaQueryList | null = null;
+let cachedReducedMotion = false;
+let cachedFinePointer = true;
+let cachedStackedView = false;
+
+function ensureMediaQueryCache(): void {
+  if (typeof window === 'undefined' || mqlReducedMotion) return;
+  mqlReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  mqlFinePointer = window.matchMedia('(pointer: fine)');
+  mqlStackedView = window.matchMedia(
+    '(max-width: 960px), (max-aspect-ratio: 11/10)'
+  );
+  cachedReducedMotion = mqlReducedMotion.matches;
+  cachedFinePointer = mqlFinePointer.matches;
+  cachedStackedView = mqlStackedView.matches;
+  mqlReducedMotion.addEventListener('change', (e) => {
+    cachedReducedMotion = e.matches;
+  });
+  mqlFinePointer.addEventListener('change', (e) => {
+    cachedFinePointer = e.matches;
+  });
+  mqlStackedView.addEventListener('change', (e) => {
+    cachedStackedView = e.matches;
+  });
+}
+
+const isReducedMotion = (): boolean => {
+  ensureMediaQueryCache();
+  return cachedReducedMotion;
+};
+const isFinePointer = (): boolean => {
+  ensureMediaQueryCache();
+  return cachedFinePointer;
+};
+const isStackedView = (): boolean => {
+  ensureMediaQueryCache();
+  return cachedStackedView;
+};
+
+interface VirtualDeckController {
+  totalSpreads: number;
+  idToSpreadIndex: Map<string, number>;
+  getSpread: (spreadIdx: number) => HTMLElement | null;
+  syncWindow: (centerIdx: number, extraIdx?: number) => boolean;
+}
+
+class Book2DFlipEngine {
+  private viewport: HTMLElement;
+  private seamOverlay: HTMLElement;
+  private seamLine: HTMLElement;
+
+  private activeSpreadIndex = 0;
+  private activeFlip: ActiveFlip | null = null;
+  private virtualDeck: VirtualDeckController | null = null;
+  private pageHalvesCache = new WeakMap<
+    HTMLElement,
+    { pgL: HTMLElement | null; pgR: HTMLElement | null }
+  >();
+  private viewportWidth = 0;
+  private viewportHeight = 0;
+  private resizeObserver: ResizeObserver | null = null;
+  private prevRailIndex = -1;
+  private rafId = 0;
+  private regRafId = 0;
+  private wheelAccumulator = 0;
+  private lastWheelTime = 0;
+  private wheelCooldownUntil = 0;
+  private abortController = new AbortController();
+
+  constructor(viewport: HTMLElement) {
+    this.viewport = viewport;
+
+    const existingSeam = viewport.querySelector<HTMLElement>('.page-fold-seam');
+    if (existingSeam) {
+      this.seamOverlay = existingSeam;
+      this.seamLine =
+        existingSeam.querySelector<HTMLElement>('.page-fold-line') ||
+        document.createElement('div');
+    } else {
+      this.seamOverlay = document.createElement('div');
+      this.seamOverlay.className = 'page-fold-seam';
+      this.seamOverlay.setAttribute('aria-hidden', 'true');
+
+      this.seamLine = document.createElement('div');
+      this.seamLine.className = 'page-fold-line';
+      this.seamOverlay.appendChild(this.seamLine);
+      this.viewport.appendChild(this.seamOverlay);
+    }
+
+    const rect = viewport.getBoundingClientRect();
+    this.viewportWidth = rect.width;
+    this.viewportHeight = rect.height;
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const cr = entry.contentRect;
+          if (cr.width > 0 && cr.height > 0) {
+            this.viewportWidth = cr.width;
+            this.viewportHeight = cr.height;
+          }
+        }
+      });
+      this.resizeObserver.observe(viewport);
+    }
+  }
+
+  public init(): void {
+    this.bindUIEvents();
+    this.initPressPrintAndPlateRegistration();
+    this.syncHUDAndRail();
+  }
+
+  public destroy(): void {
+    cancelAnimationFrame(this.rafId);
+    cancelAnimationFrame(this.regRafId);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.abortController.abort();
+  }
+
+  /**
+   * Ported from `_fragments/assets/scripts/press.ts`:
+   * 1. Enables `.js-press` and prints in the active spread's two ink plates (`.is-printed`).
+   * 2. Lets the pointer push the ink plates (`.reg-in::before`, `.reg-in::after`, `.ink-lt`, `.ink-dk`)
+   *    out of register via spring-damped `--px` and `--py` variables scoped directly to plate targets.
+   */
+  private initPressPrintAndPlateRegistration(): void {
+    const sheets = this.getSheets();
+    if (!sheets.length) return;
+
+    if (!isReducedMotion()) {
+      document.documentElement.classList.add('js-press');
+      // Let the first paint happen unprinted so the two ink plates visibly roll and land on the sheet
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const initialSheet = this.getSheetForSpread(this.activeSpreadIndex);
+          initialSheet?.classList.add('is-printed');
+        })
+      );
+    } else {
+      sheets.forEach((s) => s.classList.add('is-printed'));
+    }
+
+    if (!isReducedMotion() && isFinePointer()) {
+      let activeSpread: HTMLElement | null = null;
+      let plateTargets: HTMLElement[] = [];
+      let spreadRect: DOMRect | null = null;
+      let tx = 0;
+      let ty = 0;
+      let x = 0;
+      let y = 0;
+
+      const clearPlateProps = (targets: HTMLElement[]) => {
+        for (let i = 0; i < targets.length; i++) {
+          targets[i].style.removeProperty('--px');
+          targets[i].style.removeProperty('--py');
+        }
+      };
+
+      const tick = () => {
+        x += (tx - x) * 0.12;
+        y += (ty - y) * 0.12;
+        if (plateTargets.length > 0) {
+          const pxVal = x.toFixed(3);
+          const pyVal = y.toFixed(3);
+          for (let i = 0; i < plateTargets.length; i++) {
+            const el = plateTargets[i];
+            el.style.setProperty('--px', pxVal);
+            el.style.setProperty('--py', pyVal);
+          }
+        }
+        this.regRafId =
+          Math.abs(tx - x) + Math.abs(ty - y) > 0.002
+            ? requestAnimationFrame(tick)
+            : 0;
+      };
+
+      const kick = () => {
+        if (!this.regRafId && plateTargets.length > 0) {
+          this.regRafId = requestAnimationFrame(tick);
+        }
+      };
+
+      const { signal } = this.abortController;
+      window.addEventListener(
+        'resize',
+        () => {
+          spreadRect = null;
+        },
+        { passive: true, signal }
+      );
+
+      this.viewport.addEventListener(
+        'pointermove',
+        (e: PointerEvent) => {
+          const target = e.target as HTMLElement | null;
+          const spread = target?.closest<HTMLElement>('.spread') || null;
+          if (!spread) return;
+          if (activeSpread !== spread) {
+            if (plateTargets.length > 0) {
+              clearPlateProps(plateTargets);
+            }
+            activeSpread = spread;
+            plateTargets = Array.from(
+              spread.querySelectorAll<HTMLElement>('.reg-in, .ink-lt, .ink-dk')
+            );
+            spreadRect =
+              plateTargets.length > 0 ? spread.getBoundingClientRect() : null;
+            x = 0;
+            y = 0;
+          }
+          if (plateTargets.length === 0) return;
+          if (!spreadRect) {
+            spreadRect = spread.getBoundingClientRect();
+          }
+          if (spreadRect.width <= 0 || spreadRect.height <= 0) return;
+          tx = ((e.clientX - spreadRect.left) / spreadRect.width - 0.5) * 2;
+          ty = ((e.clientY - spreadRect.top) / spreadRect.height - 0.5) * 2;
+          kick();
+        },
+        { signal }
+      );
+      this.viewport.addEventListener(
+        'pointerleave',
+        () => {
+          if (plateTargets.length === 0) return;
+          tx = 0;
+          ty = 0;
+          kick();
+        },
+        { signal }
+      );
+    }
+  }
+
+  public getActiveSpreadIndex(): number {
+    return this.activeFlip ? this.activeFlip.toIndex : this.activeSpreadIndex;
+  }
+
+  public setVirtualDeck(
+    controller: VirtualDeckController | null,
+    initialSpreadIdx = 0
+  ): void {
+    this.virtualDeck = controller;
+    this.setActiveSpreadIndex(initialSpreadIdx, controller?.totalSpreads);
+  }
+
+  public setActiveSpreadIndex(idx: number, expectedTotalSpreads?: number): void {
+    const total = expectedTotalSpreads ?? this.getTotalSpreads();
+    if (total <= 0) return;
+    if (this.activeFlip) {
+      cancelAnimationFrame(this.rafId);
+      this.activeFlip = null;
+    }
+    this.activeSpreadIndex = Math.max(0, Math.min(idx, total - 1));
+    this.virtualDeck?.syncWindow(this.activeSpreadIndex);
+    this.clearAllFlipStyles();
+    if (isReducedMotion()) {
+      this.getSheets().forEach((s) => s.classList.add('is-printed'));
+    } else {
+      this.getSheetForSpread(this.activeSpreadIndex)?.classList.add('is-printed');
+    }
+    this.syncHUDAndRail(this.activeSpreadIndex, total);
+  }
+
+  public refreshSpreads(expectedTotalSpreads?: number): void {
+    this.setActiveSpreadIndex(this.activeSpreadIndex, expectedTotalSpreads);
+  }
+
+  private getTotalSpreads(): number {
+    if (this.virtualDeck) return this.virtualDeck.totalSpreads;
+    return this.getSheets().length;
+  }
+
+  private getSheetForSpread(spreadIdx: number): HTMLElement | null {
+    if (this.virtualDeck) return this.virtualDeck.getSpread(spreadIdx);
+    const sheets = this.getSheets();
+    return sheets[spreadIdx] || null;
+  }
+
+  private getSpreadIndexOfSheet(sheet: HTMLElement, fallbackIdx: number): number {
+    const raw = sheet.dataset.spreadIndex;
+    if (raw !== undefined) {
+      const parsed = parseInt(raw, 10);
+      if (!Number.isNaN(parsed)) return parsed;
+    }
+    return fallbackIdx;
+  }
+
+  private getSheets(): HTMLElement[] {
+    const deck = document.getElementById('deck-real');
+    if (!deck) return [];
+    return Array.from(deck.querySelectorAll<HTMLElement>('.sheet'));
+  }
+
+  private getPageHalves(sheet: HTMLElement): {
+    pgL: HTMLElement | null;
+    pgR: HTMLElement | null;
+  } {
+    let cached = this.pageHalvesCache.get(sheet);
+    if (!cached) {
+      cached = {
+        pgL: sheet.querySelector<HTMLElement>('.pg-l'),
+        pgR: sheet.querySelector<HTMLElement>('.pg-r'),
+      };
+      this.pageHalvesCache.set(sheet, cached);
+    }
+    return cached;
+  }
+
+  private resetPageHalfStyles(pg: HTMLElement | null): void {
+    if (!pg) return;
+    pg.style.clipPath = '';
+    pg.style.transformOrigin = '';
+    pg.style.transform = '';
+    pg.style.zIndex = '';
+    pg.style.willChange = '';
+    pg.classList.remove('is-peeled-flap');
+  }
+
+  private clearAllFlipStyles(): void {
+    const sheets = this.getSheets();
+    sheets.forEach((sheet, i) => {
+      const idx = this.getSpreadIndexOfSheet(sheet, i);
+      sheet.classList.remove('is-flipping');
+      const isCurrent = idx === this.activeSpreadIndex;
+      sheet.classList.toggle('is-active', isCurrent);
+      sheet.setAttribute('aria-hidden', isCurrent ? 'false' : 'true');
+      const { pgL, pgR } = this.getPageHalves(sheet);
+      this.resetPageHalfStyles(pgL);
+      this.resetPageHalfStyles(pgR);
+    });
+    this.seamOverlay.classList.remove('is-active');
+    this.seamLine.style.height = '0px';
+  }
+
+  /**
+   * Applies a single 2D center-edge fold frame at normalized progress `p` in [0, 1]
+   * using pre-cached element references and viewport dimensions (zero DOM queries or layout reads).
+   */
+  private apply2DFlipFrame(flip: ActiveFlip): void {
+    const W = flip.halfW;
+    const H = flip.fullH;
+    if (W <= 0 || H <= 0) return;
+
+    // Clamp progress slightly away from exact 0/1 during mid-animation frames
+    const p = Math.max(0.001, Math.min(0.999, flip.progress));
+    const u = 1 - p;
+
+    // Center-of-edge horizontal flip:
+    // The fold line stays vertical (alpha === 0) and sweeps straight
+    // from the outer edge of the page to the center spine.
+    const cx = W * u;
+    const alpha = 0;
+
+    const cosA = 1;
+    const sinA = 0;
+
+    if (flip.direction === 'next') {
+      const { aR, bL } = flip;
+
+      let seamIntersections: Point2D[] = [];
+      if (aR) {
+        const cFront = -cx;
+        const clipFront = clipRectToHalfPlane(W, H, cosA, sinA, cFront);
+        seamIntersections = clipFront.intersections;
+        aR.style.clipPath = clipFront.polygonCss;
+      }
+
+      if (bL) {
+        const cBack = -(W - cx);
+        const clipBack = clipRectToHalfPlane(W, H, cosA, -sinA, cBack);
+        bL.style.clipPath = clipBack.polygonCss;
+        bL.style.transformOrigin = `${(W - cx).toFixed(2)}px ${(0.5 * H).toFixed(2)}px`;
+        bL.style.transform = `translate3d(${(2 * cx).toFixed(2)}px, 0px, 0px) rotate(0rad)`;
+      }
+
+      this.updateSeamLine(seamIntersections, W, alpha);
+    } else {
+      const { bL, aR } = flip;
+
+      let seamIntersections: Point2D[] = [];
+      if (bL) {
+        const cFront = W - cx;
+        const clipFront = clipRectToHalfPlane(W, H, -cosA, sinA, cFront);
+        seamIntersections = clipFront.intersections;
+        bL.style.clipPath = clipFront.polygonCss;
+      }
+
+      if (aR) {
+        const cBack = cx;
+        const clipBack = clipRectToHalfPlane(W, H, -cosA, -sinA, cBack);
+        aR.style.clipPath = clipBack.polygonCss;
+        aR.style.transformOrigin = `${cx.toFixed(2)}px ${(0.5 * H).toFixed(2)}px`;
+        aR.style.transform = `translate3d(${(-2 * cx).toFixed(2)}px, 0px, 0px) rotate(0rad)`;
+      }
+
+      this.updateSeamLine(seamIntersections, 0, -alpha);
+    }
+  }
+
+  private updateSeamLine(
+    intersections: Point2D[],
+    offsetX: number,
+    angleRad: number
+  ): void {
+    if (intersections.length < 2) {
+      this.seamLine.style.height = '0px';
+      return;
+    }
+
+    const p1 = intersections[0];
+    const p2 = intersections[1];
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const len = Math.hypot(dx, dy);
+
+    if (len < 2) {
+      this.seamLine.style.height = '0px';
+      return;
+    }
+
+    const midX = offsetX + 0.5 * (p1.x + p2.x);
+    const midY = 0.5 * (p1.y + p2.y);
+
+    this.seamLine.style.height = `${len.toFixed(2)}px`;
+    this.seamLine.style.transform = `translate3d(${(midX - 1).toFixed(2)}px, ${(midY - 0.5 * len).toFixed(2)}px, 0px) rotate(${angleRad.toFixed(5)}rad)`;
+  }
+
+  /**
+   * Starts a 2D page flip from the current spread to `targetIndex`.
+   */
+  public flipToSpread(targetIndex: number, durationMs = 450): void {
+    const total = this.getTotalSpreads();
+    if (targetIndex < 0 || targetIndex >= total) return;
+    if (targetIndex === this.activeSpreadIndex && !this.activeFlip) return;
+
+    const stacked = isStackedView();
+
+    if (isReducedMotion() || stacked) {
+      this.activeSpreadIndex = targetIndex;
+      const mountedNew = this.virtualDeck?.syncWindow(targetIndex) ?? false;
+      this.getSheetForSpread(targetIndex)?.classList.add('is-printed');
+      this.clearAllFlipStyles();
+      this.syncHUDAndRail();
+      if (mountedNew) {
+        window.dispatchEvent(new CustomEvent('book:paginated'));
+      }
+      if (stacked && window.scrollY > 12) {
+        window.scrollTo({
+          top: 0,
+          behavior: isReducedMotion() ? 'auto' : 'smooth',
+        });
+      }
+      return;
+    }
+
+    if (this.activeFlip) {
+      cancelAnimationFrame(this.rafId);
+      this.activeSpreadIndex = this.activeFlip.toIndex;
+      this.activeFlip = null;
+      this.virtualDeck?.syncWindow(this.activeSpreadIndex);
+      this.clearAllFlipStyles();
+      if (targetIndex === this.activeSpreadIndex) {
+        this.syncHUDAndRail();
+        return;
+      }
+    }
+
+    let fromSheet = this.getSheetForSpread(this.activeSpreadIndex);
+    let toSheet = this.getSheetForSpread(targetIndex);
+    if (!fromSheet || !toSheet) {
+      // Target spread is outside the pre-mounted [active-1, active, active+1] window (e.g. pagerail jump)
+      this.virtualDeck?.syncWindow(targetIndex, this.activeSpreadIndex);
+      fromSheet = this.getSheetForSpread(this.activeSpreadIndex);
+      toSheet = this.getSheetForSpread(targetIndex);
+      if (!fromSheet || !toSheet) return;
+    }
+
+    const direction: FlipDirection =
+      targetIndex > this.activeSpreadIndex ? 'next' : 'prev';
+
+    // Set sheet participation classes and ARIA states ONCE at flip start
+    const sheets = this.getSheets();
+    for (let i = 0; i < sheets.length; i++) {
+      const sheet = sheets[i];
+      const participating = sheet === fromSheet || sheet === toSheet;
+      sheet.classList.toggle('is-flipping', participating);
+      sheet.classList.remove('is-active');
+      sheet.setAttribute('aria-hidden', participating ? 'false' : 'true');
+    }
+
+    const fromHalves = this.getPageHalves(fromSheet);
+    const toHalves = this.getPageHalves(toSheet);
+
+    const aL = direction === 'next' ? fromHalves.pgL : toHalves.pgL;
+    const aR = direction === 'next' ? fromHalves.pgR : toHalves.pgR;
+    const bL = direction === 'next' ? toHalves.pgL : fromHalves.pgL;
+    const bR = direction === 'next' ? toHalves.pgR : fromHalves.pgR;
+
+    // Set static z-index, classes, and compositor hints ONCE at flip start
+    if (direction === 'next') {
+      if (aL) {
+        this.resetPageHalfStyles(aL);
+        aL.style.zIndex = '10';
+      }
+      if (bR) {
+        this.resetPageHalfStyles(bR);
+        bR.style.zIndex = '10';
+      }
+      if (aR) {
+        aR.style.zIndex = '20';
+        aR.style.transform = 'none';
+        aR.style.transformOrigin = '';
+        aR.style.willChange = 'clip-path';
+        aR.classList.remove('is-peeled-flap');
+      }
+      if (bL) {
+        bL.style.zIndex = '30';
+        bL.style.willChange = 'transform, clip-path';
+        bL.classList.add('is-peeled-flap');
+      }
+    } else {
+      if (bR) {
+        this.resetPageHalfStyles(bR);
+        bR.style.zIndex = '10';
+      }
+      if (aL) {
+        this.resetPageHalfStyles(aL);
+        aL.style.zIndex = '10';
+      }
+      if (bL) {
+        bL.style.zIndex = '20';
+        bL.style.transform = 'none';
+        bL.style.transformOrigin = '';
+        bL.style.willChange = 'clip-path';
+        bL.classList.remove('is-peeled-flap');
+      }
+      if (aR) {
+        aR.style.zIndex = '30';
+        aR.style.willChange = 'transform, clip-path';
+        aR.classList.add('is-peeled-flap');
+      }
+    }
+
+    this.seamOverlay.classList.add('is-active');
+
+    let vw = this.viewportWidth;
+    let vh = this.viewportHeight;
+    if (vw <= 0 || vh <= 0) {
+      const rect = this.viewport.getBoundingClientRect();
+      vw = rect.width;
+      vh = rect.height;
+      this.viewportWidth = vw;
+      this.viewportHeight = vh;
+    }
+
+    // Trigger the two-plate print-in animation on the incoming spread
+    toSheet.classList.add('is-printed');
+
+    this.activeFlip = {
+      fromIndex: this.activeSpreadIndex,
+      toIndex: targetIndex,
+      direction,
+      progress: 0,
+      startTime: performance.now(),
+      durationMs,
+      fromSheet,
+      toSheet,
+      aL,
+      aR,
+      bL,
+      bR,
+      halfW: vw * 0.5,
+      fullH: vh,
+    };
+
+    this.syncHUDAndRail(targetIndex);
+    this.apply2DFlipFrame(this.activeFlip);
+    this.rafId = requestAnimationFrame(this.tickAnimation);
+  }
+
+  private tickAnimation = (now: number): void => {
+    const flip = this.activeFlip;
+    if (!flip) return;
+
+    const elapsed = now - flip.startTime;
+    const rawT = Math.min(1, Math.max(0, elapsed / flip.durationMs));
+    flip.progress = easeInOutCubic(rawT);
+
+    if (rawT < 1) {
+      this.apply2DFlipFrame(flip);
+      this.rafId = requestAnimationFrame(this.tickAnimation);
+    } else {
+      this.activeSpreadIndex = flip.toIndex;
+      this.activeFlip = null;
+      this.virtualDeck?.syncWindow(this.activeSpreadIndex);
+      this.clearAllFlipStyles();
+      this.syncHUDAndRail();
+      window.dispatchEvent(new CustomEvent('book:paginated'));
+    }
+  };
+
+  private syncHUDAndRail(
+    displayIndex = this.activeSpreadIndex,
+    expectedTotalSpreads?: number
+  ): void {
+    const totalSpreads = expectedTotalSpreads ?? this.getTotalSpreads();
+    const leftPage = displayIndex * 2 + 1;
+    const rightPage = displayIndex * 2 + 2;
+
+    const indicator = document.getElementById('hud-page-indicator');
+    if (indicator) {
+      indicator.textContent = `Pages ${leftPage}–${rightPage} of ${totalSpreads * 2}`;
+    }
+
+    const prevBtn = document.getElementById(
+      'btn-prev-spread'
+    ) as HTMLButtonElement | null;
+    const nextBtn = document.getElementById(
+      'btn-next-spread'
+    ) as HTMLButtonElement | null;
+    if (prevBtn) prevBtn.disabled = displayIndex <= 0;
+    if (nextBtn) nextBtn.disabled = displayIndex >= totalSpreads - 1;
+
+    const progressBar = document.getElementById('reading-progress');
+    if (
+      progressBar &&
+      this.viewport.dataset.articleBook === 'true' &&
+      !isStackedView()
+    ) {
+      const pct =
+        totalSpreads <= 1
+          ? 100
+          : Math.round(((displayIndex + 1) / totalSpreads) * 100);
+      progressBar.style.transform = 'none';
+      progressBar.style.animation = 'none';
+      progressBar.style.width = `${pct}%`;
+      progressBar.setAttribute('aria-valuenow', String(pct));
+    }
+
+    const rail = document.getElementById('book-pagerail');
+    if (rail) {
+      if (rail.children.length !== totalSpreads) {
+        rail.textContent = '';
+        const railFrag = document.createDocumentFragment();
+        for (let idx = 0; idx < totalSpreads; idx++) {
+          const pL = idx * 2 + 1;
+          const pR = idx * 2 + 2;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'pagerail-btn';
+          btn.setAttribute(
+            'aria-current',
+            idx === displayIndex ? 'true' : 'false'
+          );
+          btn.setAttribute('aria-label', `Flip to Pages ${pL}–${pR}`);
+          btn.innerHTML = `<span class="pagerail-label">${pL}–${pR}</span><span class="pagerail-tick"></span>`;
+          btn.addEventListener('click', () => this.flipToSpread(idx), {
+            signal: this.abortController.signal,
+          });
+          railFrag.appendChild(btn);
+        }
+        rail.appendChild(railFrag);
+        this.prevRailIndex = displayIndex;
+      } else if (this.prevRailIndex !== displayIndex) {
+        const btns = rail.children;
+        if (this.prevRailIndex >= 0 && this.prevRailIndex < btns.length) {
+          btns[this.prevRailIndex].setAttribute('aria-current', 'false');
+        }
+        if (displayIndex >= 0 && displayIndex < btns.length) {
+          btns[displayIndex].setAttribute('aria-current', 'true');
+        }
+        this.prevRailIndex = displayIndex;
+      }
+    }
+  }
+
+  private flipToHashTarget(hash: string, durationMs = 450): boolean {
+    if (!hash || !hash.startsWith('#') || hash.length < 2) return false;
+    const rawId = decodeURIComponent(hash.slice(1));
+    const mappedIdx = this.virtualDeck?.idToSpreadIndex.get(rawId);
+    if (mappedIdx !== undefined) {
+      this.flipToSpread(mappedIdx, durationMs);
+      return true;
+    }
+    const targetEl = document.getElementById(rawId);
+    if (!targetEl) return false;
+    const sheet = targetEl.closest<HTMLElement>('.sheet');
+    if (!sheet) return false;
+    const sheets = this.getSheets();
+    const targetSpreadIdx = this.getSpreadIndexOfSheet(
+      sheet,
+      sheets.indexOf(sheet)
+    );
+    if (targetSpreadIdx === -1) return false;
+    this.flipToSpread(targetSpreadIdx, durationMs);
+    return true;
+  }
+
+  private bindUIEvents(): void {
+    const { signal } = this.abortController;
+
+    const prevBtn = document.getElementById('btn-prev-spread');
+    const nextBtn = document.getElementById('btn-next-spread');
+    prevBtn?.addEventListener(
+      'click',
+      () => {
+        const current = this.activeFlip
+          ? this.activeFlip.toIndex
+          : this.activeSpreadIndex;
+        this.flipToSpread(current - 1);
+      },
+      { signal }
+    );
+    nextBtn?.addEventListener(
+      'click',
+      () => {
+        const current = this.activeFlip
+          ? this.activeFlip.toIndex
+          : this.activeSpreadIndex;
+        this.flipToSpread(current + 1);
+      },
+      { signal }
+    );
+
+    document.addEventListener(
+      'click',
+      (e) => {
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+
+        const flipTrigger = target.closest<HTMLElement>('[data-flip-to]');
+        if (flipTrigger) {
+          e.preventDefault();
+          const raw = flipTrigger.getAttribute('data-flip-to');
+          const idx = raw ? parseInt(raw, 10) : NaN;
+          if (!Number.isNaN(idx)) {
+            this.flipToSpread(idx);
+          }
+          return;
+        }
+
+        const hashLink = target.closest<HTMLAnchorElement>('a[href^="#"]');
+        if (hashLink && this.viewport.contains(hashLink)) {
+          const href = hashLink.getAttribute('href') || '';
+          if (this.flipToHashTarget(href)) {
+            history.replaceState(null, '', href);
+          }
+        }
+      },
+      { signal }
+    );
+
+    if (window.location.hash) {
+      this.flipToHashTarget(window.location.hash, 0);
+    }
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (
+          e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLTextAreaElement
+        ) {
+          return;
+        }
+        if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === 'j') {
+          e.preventDefault();
+          this.flipToSpread(this.activeSpreadIndex + 1);
+        } else if (
+          e.key === 'ArrowLeft' ||
+          e.key === 'PageUp' ||
+          e.key === 'k'
+        ) {
+          e.preventDefault();
+          this.flipToSpread(this.activeSpreadIndex - 1);
+        }
+      },
+      { signal }
+    );
+
+    this.viewport.addEventListener(
+      'wheel',
+      (e: WheelEvent) => {
+        if (isStackedView()) return;
+
+        // Allow native horizontal scrolling inside overflowing code blocks or tables
+        const target = e.target as HTMLElement | null;
+        const scrollable = target?.closest<HTMLElement>('pre, .table-wrapper');
+        if (scrollable && scrollable.scrollWidth > scrollable.clientWidth) {
+          const dx =
+            Math.abs(e.deltaX) >= Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+          if (
+            (dx < 0 && scrollable.scrollLeft > 0) ||
+            (dx > 0 &&
+              scrollable.scrollLeft + scrollable.clientWidth <
+                scrollable.scrollWidth - 1)
+          ) {
+            return;
+          }
+        }
+
+        e.preventDefault();
+
+        const now = performance.now();
+        if (this.activeFlip || now < this.wheelCooldownUntil) {
+          return;
+        }
+
+        if (now - this.lastWheelTime > 240) {
+          this.wheelAccumulator = 0;
+        }
+        this.lastWheelTime = now;
+
+        const dominantDelta =
+          Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+        this.wheelAccumulator += dominantDelta;
+
+        const threshold = 28;
+        if (this.wheelAccumulator >= threshold) {
+          this.wheelAccumulator = 0;
+          this.wheelCooldownUntil = now + 470;
+          this.flipToSpread(this.activeSpreadIndex + 1);
+        } else if (this.wheelAccumulator <= -threshold) {
+          this.wheelAccumulator = 0;
+          this.wheelCooldownUntil = now + 470;
+          this.flipToSpread(this.activeSpreadIndex - 1);
+        }
+      },
+      { passive: false, signal }
+    );
+
+    // Touch horizontal swipe navigation for phones and tablets
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchStartTime = 0;
+
+    this.viewport.addEventListener(
+      'touchstart',
+      (e: TouchEvent) => {
+        if (e.touches.length !== 1) return;
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        touchStartTime = performance.now();
+      },
+      { passive: true, signal }
+    );
+
+    this.viewport.addEventListener(
+      'touchend',
+      (e: TouchEvent) => {
+        if (e.changedTouches.length !== 1) return;
+        const dt = performance.now() - touchStartTime;
+        if (dt > 650) return;
+
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+
+        if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.8) {
+          const current = this.activeFlip
+            ? this.activeFlip.toIndex
+            : this.activeSpreadIndex;
+          if (dx < 0) {
+            this.flipToSpread(current + 1);
+          } else {
+            this.flipToSpread(current - 1);
+          }
+        }
+      },
+      { passive: true, signal }
+    );
+
+    // Clean up any mid-flip inline styles if viewport crosses stacked/spread breakpoint
+    window.addEventListener(
+      'resize',
+      () => {
+        if (this.activeFlip && isStackedView()) {
+          cancelAnimationFrame(this.rafId);
+          this.activeSpreadIndex = this.activeFlip.toIndex;
+          this.activeFlip = null;
+          this.clearAllFlipStyles();
+          this.syncHUDAndRail();
+        }
+      },
+      { passive: true, signal }
+    );
+  }
+}
+
+let activeEngine: Book2DFlipEngine | null = null;
+
+export function initBookFlipEngine(): void {
+  const viewport = document.getElementById('book-viewport');
+  if (!viewport) {
+    if (activeEngine) {
+      activeEngine.destroy();
+      activeEngine = null;
+    }
+    return;
+  }
+
+  if (viewport.dataset.flipInitialized === 'true') {
+    return;
+  }
+  viewport.dataset.flipInitialized = 'true';
+
+  if (activeEngine) {
+    activeEngine.destroy();
+  }
+  activeEngine = new Book2DFlipEngine(viewport);
+  activeEngine.init();
+}
+
+const ARTICLE_INK_PAIRS: [string, string][] = [
+  ['yellow', 'blue'],
+  ['yellow', 'red'],
+  ['blue', 'black'],
+  ['red', 'black'],
+];
+
+const ARTICLE_OFFSETS = [
+  { mx: '1.55px', my: '-1.15px' },
+  { mx: '-1.45px', my: '1.20px' },
+  { mx: '1.30px', my: '1.35px' },
+  { mx: '-1.50px', my: '-1.10px' },
+];
+
+function isHeadingElement(el: Element | null | undefined): boolean {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'H2' || tag === 'H3' || tag === 'H4';
+}
+
+function getBlockTopMarginEm(el: HTMLElement): number {
+  const tag = el.tagName;
+  if (tag === 'P' || tag === 'UL' || tag === 'OL') return 0;
+  if (tag === 'H2') return 0.82 * 1.24;
+  if (tag === 'H3') return 0.82 * 1.04;
+  if (tag === 'H4') return 0.82;
+  if (tag === 'HR') return 0.9;
+  if (tag === 'FIGURE') return 0.62;
+  if (el.classList.contains('katex-display')) return 0.48;
+  return 0.65;
+}
+
+function getBlockBottomMarginEm(el: HTMLElement): number {
+  const tag = el.tagName;
+  if (tag === 'H2') return 0.32 * 1.24;
+  if (tag === 'H3') return 0.32 * 1.04;
+  if (tag === 'H4') return 0.32;
+  if (tag === 'HR') return 0.9;
+  if (tag === 'FIGURE') return 0.62;
+  if (el.classList.contains('katex-display')) return 0.48;
+  return 0.65;
+}
+
+/**
+ * Unwraps `<section class="footnotes">` into a standalone `<h2>` heading
+ * and `<ol class="footnotes-list">` so orphan-heading rescue and list item
+ * splitting work identically on footnotes as on regular sections.
+ * Moves live elements directly instead of deep-cloning every block.
+ */
+function normalizeRawArticleBlocks(rawChildren: Element[]): HTMLElement[] {
+  const normalized: HTMLElement[] = [];
+  let skippedLeadingH1 = false;
+
+  for (const child of rawChildren) {
+    if (!(child instanceof HTMLElement)) continue;
+    if (child.tagName === 'H1') {
+      if (!skippedLeadingH1 && normalized.length === 0) {
+        skippedLeadingH1 = true;
+        child.remove();
+        continue;
+      }
+      const h2 = document.createElement('h2');
+      if (child.id) h2.id = child.id;
+      h2.innerHTML = child.innerHTML;
+      h2.querySelectorAll<HTMLElement>('.heading-anchor').forEach((a) => a.remove());
+      child.remove();
+      normalized.push(h2);
+      continue;
+    }
+
+    child
+      .querySelectorAll<HTMLElement>('.code-copy-btn[data-bound]')
+      .forEach((btn) => delete btn.dataset.bound);
+
+    if (
+      child.tagName === 'SECTION' &&
+      child.classList.contains('footnotes')
+    ) {
+      const existingHeading = child.querySelector<HTMLElement>(
+        'h2, h3, #footnote-label'
+      );
+      const heading = document.createElement('h2');
+      heading.id = existingHeading?.id || 'footnote-label';
+      const rawText = (existingHeading?.textContent || 'Footnotes')
+        .replace(/#+$/, '')
+        .trim();
+      heading.textContent = rawText || 'Footnotes';
+      normalized.push(heading);
+
+      const ol = child.querySelector<HTMLOListElement>('ol');
+      if (ol) {
+        ol.remove();
+        ol.classList.add('footnotes-list');
+        normalized.push(ol);
+      }
+      child.remove();
+      continue;
+    }
+
+    normalized.push(child);
+  }
+
+  for (let i = 0; i < normalized.length; i++) {
+    normalized[i].dataset.masterIdx = String(i);
+  }
+
+  return normalized;
+}
+
+type SplitNodeDescriptor =
+  | number
+  | {
+      k: 'l' | 'c' | 't';
+      b: number;
+      s: number;
+      e: number;
+      c: boolean;
+    }
+  | {
+      k: 'p';
+      b: number;
+      s: number;
+      e: number;
+      h: boolean;
+      t: boolean;
+    };
+
+interface ListMeasureCache {
+  items: HTMLElement[];
+  itemTops: number[];
+  itemBottoms: number[];
+  listTop: number;
+}
+
+interface CodeMeasureCache {
+  lineSpans: HTMLElement[];
+  lineTops: number[];
+  lineBottoms: number[];
+  shellOverhead: number;
+}
+
+interface TableMeasureCache {
+  rows: HTMLTableRowElement[];
+  rowTops: number[];
+  rowBottoms: number[];
+  shellOverhead: number;
+}
+
+interface ParagraphToken {
+  kind: 'text' | 'node';
+  text?: string;
+  textNode?: Text;
+  startOffset?: number;
+  endOffset?: number;
+  node?: Node;
+}
+
+interface ParagraphMeasureCache {
+  tokens: ParagraphToken[];
+  pTop: number;
+  pBottom: number;
+  range: Range;
+}
+
+interface MeasuredSplitStep {
+  fittingEl: HTMLElement;
+  fitHeight: number;
+  nextOffset: number;
+  isComplete: boolean;
+  descriptor: SplitNodeDescriptor;
+}
+
+const listCacheMap = new WeakMap<HTMLElement, ListMeasureCache>();
+const codeCacheMap = new WeakMap<HTMLElement, CodeMeasureCache>();
+const tableCacheMap = new WeakMap<HTMLElement, TableMeasureCache>();
+const paragraphCacheMap = new WeakMap<HTMLElement, ParagraphMeasureCache>();
+
+function getListMeasureCache(listEl: HTMLElement): ListMeasureCache | null {
+  let cached = listCacheMap.get(listEl);
+  if (cached) return cached;
+  const items = Array.from(listEl.children) as HTMLElement[];
+  if (items.length < 2) return null;
+  const itemTops = new Array<number>(items.length);
+  const itemBottoms = new Array<number>(items.length);
+  for (let i = 0; i < items.length; i++) {
+    const t = items[i].offsetTop;
+    itemTops[i] = t;
+    itemBottoms[i] = t + items[i].offsetHeight;
+  }
+  cached = {
+    items,
+    itemTops,
+    itemBottoms,
+    listTop: listEl.offsetTop,
+  };
+  listCacheMap.set(listEl, cached);
+  return cached;
+}
+
+function buildListSlice(
+  listEl: HTMLElement,
+  items: HTMLElement[],
+  startItem: number,
+  endItem: number,
+  isContinuation: boolean
+): HTMLElement {
+  const clone = listEl.cloneNode(false) as HTMLElement;
+  if (isContinuation) {
+    clone.removeAttribute('id');
+    if (clone instanceof HTMLOListElement) {
+      const baseStart = listEl instanceof HTMLOListElement ? listEl.start || 1 : 1;
+      clone.start = baseStart + startItem;
+    }
+  }
+  const frag = document.createDocumentFragment();
+  for (let i = startItem; i <= endItem; i++) {
+    if (items[i]) frag.appendChild(items[i].cloneNode(true));
+  }
+  clone.appendChild(frag);
+  return clone;
+}
+
+/**
+ * Pure-read binary-search splitter for `<ul>` / `<ol>` using pre-measured item offsets.
+ * Zero DOM mutations inside the measurement container, zero forced reflows.
+ */
+function splitListMeasured(
+  listEl: HTMLElement,
+  blkIdx: number,
+  startItem: number,
+  availableHeight: number
+): MeasuredSplitStep | null {
+  if (listEl.tagName !== 'UL' && listEl.tagName !== 'OL') return null;
+  const cache = getListMeasureCache(listEl);
+  if (!cache) return null;
+
+  const { items, itemTops, itemBottoms, listTop } = cache;
+  const total = items.length;
+  if (startItem >= total) return null;
+
+  const baseTop = startItem === 0 ? listTop : itemTops[startItem];
+  const fullRemainingH = itemBottoms[total - 1] - baseTop;
+
+  if (startItem > 0 && fullRemainingH <= availableHeight) {
+    const restList = buildListSlice(listEl, items, startItem, total - 1, true);
+    return {
+      fittingEl: restList,
+      fitHeight: fullRemainingH,
+      nextOffset: total,
+      isComplete: true,
+      descriptor: { k: 'l', b: blkIdx, s: startItem, e: total - 1, c: true },
+    };
+  }
+
+  let lo = startItem;
+  let hi = total - 1;
+  let bestEnd = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (itemBottoms[mid] - baseTop <= availableHeight) {
+      bestEnd = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  if (bestEnd < startItem) return null;
+
+  const isCont = startItem > 0;
+  const fittingList = buildListSlice(listEl, items, startItem, bestEnd, isCont);
+  const nextOffset = bestEnd + 1;
+  return {
+    fittingEl: fittingList,
+    fitHeight: itemBottoms[bestEnd] - baseTop,
+    nextOffset,
+    isComplete: nextOffset >= total,
+    descriptor: { k: 'l', b: blkIdx, s: startItem, e: bestEnd, c: isCont },
+  };
+}
+
+function getCodeMeasureCache(containerEl: HTMLElement): CodeMeasureCache | null {
+  let cached = codeCacheMap.get(containerEl);
+  if (cached) return cached;
+  const codeEl = containerEl.querySelector<HTMLElement>('pre.astro-code code');
+  if (!codeEl) return null;
+  const lineSpans = Array.from(
+    codeEl.querySelectorAll<HTMLElement>(':scope > .line')
+  );
+  if (lineSpans.length < 4) return null;
+
+  const lineTops = new Array<number>(lineSpans.length);
+  const lineBottoms = new Array<number>(lineSpans.length);
+  for (let i = 0; i < lineSpans.length; i++) {
+    const t = lineSpans[i].offsetTop;
+    lineTops[i] = t;
+    lineBottoms[i] = t + lineSpans[i].offsetHeight;
+  }
+  const totalLinesH = lineBottoms[lineSpans.length - 1] - lineTops[0];
+  const shellOverhead = Math.max(28, containerEl.offsetHeight - totalLinesH);
+
+  cached = {
+    lineSpans,
+    lineTops,
+    lineBottoms,
+    shellOverhead,
+  };
+  codeCacheMap.set(containerEl, cached);
+  return cached;
+}
+
+/**
+ * Pure-read binary-search splitter for `.code-block-container` using pre-measured `.line` offsets.
+ */
+function splitCodeBlockMeasured(
+  containerEl: HTMLElement,
+  blkIdx: number,
+  startLine: number,
+  availableHeight: number,
+  baseEm: number
+): MeasuredSplitStep | null {
+  if (!containerEl.classList.contains('code-block-container')) return null;
+  const cache = getCodeMeasureCache(containerEl);
+  if (!cache) return null;
+
+  const { lineSpans, lineTops, lineBottoms, shellOverhead } = cache;
+  const total = lineSpans.length;
+  if (startLine >= total) return null;
+
+  const botMargin = 0.65 * baseEm;
+  const baseTop = lineTops[startLine];
+  const fullRemainingH = shellOverhead + (lineBottoms[total - 1] - baseTop);
+
+  if (startLine > 0 && fullRemainingH + botMargin <= availableHeight) {
+    const restContainer = buildCodeSlice(containerEl, lineSpans, startLine, total - 1, true);
+    return {
+      fittingEl: restContainer,
+      fitHeight: fullRemainingH,
+      nextOffset: total,
+      isComplete: true,
+      descriptor: { k: 'c', b: blkIdx, s: startLine, e: total - 1, c: true },
+    };
+  }
+
+  const maxLinesH = availableHeight - shellOverhead - botMargin;
+  if (maxLinesH <= 0) return null;
+
+  let lo = startLine;
+  let hi = total - 1;
+  let bestEnd = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineBottoms[mid] - baseTop <= maxLinesH) {
+      bestEnd = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  let fitLines = bestEnd - startLine + 1;
+  if (fitLines < 2) return null;
+
+  const remainingLines = total - (bestEnd + 1);
+  if (remainingLines === 1) {
+    if (fitLines >= 3) {
+      bestEnd--;
+      fitLines--;
+    } else {
+      return null;
+    }
+  }
+
+  const isCont = startLine > 0;
+  const sliceContainer = buildCodeSlice(
+    containerEl,
+    lineSpans,
+    startLine,
+    bestEnd,
+    isCont
+  );
+  const nextOffset = bestEnd + 1;
+  return {
+    fittingEl: sliceContainer,
+    fitHeight: shellOverhead + (lineBottoms[bestEnd] - baseTop),
+    nextOffset,
+    isComplete: nextOffset >= total,
+    descriptor: { k: 'c', b: blkIdx, s: startLine, e: bestEnd, c: isCont },
+  };
+}
+
+function buildCodeSlice(
+  containerEl: HTMLElement,
+  lineSpans: HTMLElement[],
+  startLine: number,
+  endLine: number,
+  isContinuation: boolean
+): HTMLElement {
+  const clone = containerEl.cloneNode(false) as HTMLElement;
+  if (isContinuation) clone.removeAttribute('id');
+
+  const origHeader = containerEl.querySelector<HTMLElement>('.code-block-header');
+  if (origHeader) {
+    const headerClone = origHeader.cloneNode(true) as HTMLElement;
+    if (isContinuation) {
+      const langLabel = headerClone.querySelector<HTMLElement>('.code-lang-label');
+      if (langLabel && !langLabel.textContent?.includes('(cont.)')) {
+        langLabel.textContent = `${langLabel.textContent.trim()} (cont.)`;
+      }
+    }
+    headerClone
+      .querySelectorAll<HTMLElement>('.code-copy-btn')
+      .forEach((b) => delete b.dataset.bound);
+    clone.appendChild(headerClone);
+  }
+
+  const origPre = containerEl.querySelector<HTMLElement>('pre.astro-code');
+  const origCode = origPre?.querySelector<HTMLElement>('code');
+  if (origPre && origCode) {
+    const preClone = origPre.cloneNode(false) as HTMLElement;
+    const codeClone = origCode.cloneNode(false) as HTMLElement;
+    const frag = document.createDocumentFragment();
+    for (let i = startLine; i <= endLine; i++) {
+      if (!lineSpans[i]) continue;
+      if (i > startLine) frag.appendChild(document.createTextNode('\n'));
+      frag.appendChild(lineSpans[i].cloneNode(true));
+    }
+    codeClone.appendChild(frag);
+    preClone.appendChild(codeClone);
+    clone.appendChild(preClone);
+  }
+
+  return clone;
+}
+
+function getTableMeasureCache(tableEl: HTMLElement): TableMeasureCache | null {
+  let cached = tableCacheMap.get(tableEl);
+  if (cached) return cached;
+  const tbody = tableEl.querySelector<HTMLTableSectionElement>('tbody');
+  if (!tbody) return null;
+  const rows = Array.from(
+    tbody.querySelectorAll<HTMLTableRowElement>(':scope > tr')
+  );
+  if (rows.length < 2) return null;
+
+  const rowTops = new Array<number>(rows.length);
+  const rowBottoms = new Array<number>(rows.length);
+  for (let i = 0; i < rows.length; i++) {
+    const t = rows[i].offsetTop;
+    rowTops[i] = t;
+    rowBottoms[i] = t + rows[i].offsetHeight;
+  }
+  const totalRowsH = rowBottoms[rows.length - 1] - rowTops[0];
+  const shellOverhead = Math.max(20, tableEl.offsetHeight - totalRowsH);
+
+  cached = {
+    rows,
+    rowTops,
+    rowBottoms,
+    shellOverhead,
+  };
+  tableCacheMap.set(tableEl, cached);
+  return cached;
+}
+
+/**
+ * Pure-read binary-search splitter for `<table>` using pre-measured row offsets.
+ */
+function splitTableMeasured(
+  tableEl: HTMLElement,
+  blkIdx: number,
+  startRow: number,
+  availableHeight: number
+): MeasuredSplitStep | null {
+  if (tableEl.tagName !== 'TABLE') return null;
+  const cache = getTableMeasureCache(tableEl);
+  if (!cache) return null;
+
+  const { rows, rowTops, rowBottoms, shellOverhead } = cache;
+  const total = rows.length;
+  if (startRow >= total) return null;
+
+  const baseTop = rowTops[startRow];
+  const fullRemainingH = shellOverhead + (rowBottoms[total - 1] - baseTop);
+
+  if (startRow > 0 && fullRemainingH <= availableHeight) {
+    const restTable = buildTableSlice(tableEl, rows, startRow, total - 1, true);
+    return {
+      fittingEl: restTable,
+      fitHeight: fullRemainingH,
+      nextOffset: total,
+      isComplete: true,
+      descriptor: { k: 't', b: blkIdx, s: startRow, e: total - 1, c: true },
+    };
+  }
+
+  const maxRowsH = availableHeight - shellOverhead;
+  if (maxRowsH <= 0) return null;
+
+  let lo = startRow;
+  let hi = total - 1;
+  let bestEnd = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (rowBottoms[mid] - baseTop <= maxRowsH) {
+      bestEnd = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  if (bestEnd < startRow) return null;
+
+  const isCont = startRow > 0;
+  const sliceTable = buildTableSlice(
+    tableEl,
+    rows,
+    startRow,
+    bestEnd,
+    isCont
+  );
+  const nextOffset = bestEnd + 1;
+  return {
+    fittingEl: sliceTable,
+    fitHeight: shellOverhead + (rowBottoms[bestEnd] - baseTop),
+    nextOffset,
+    isComplete: nextOffset >= total,
+    descriptor: { k: 't', b: blkIdx, s: startRow, e: bestEnd, c: isCont },
+  };
+}
+
+function buildTableSlice(
+  tableEl: HTMLElement,
+  rows: HTMLTableRowElement[],
+  startRow: number,
+  endRow: number,
+  isContinuation: boolean
+): HTMLElement {
+  const clone = tableEl.cloneNode(false) as HTMLElement;
+  if (isContinuation) clone.removeAttribute('id');
+
+  const thead = tableEl.querySelector('thead');
+  if (thead) clone.appendChild(thead.cloneNode(true));
+
+  const origTbody = tableEl.querySelector('tbody');
+  const tbodyClone = origTbody
+    ? (origTbody.cloneNode(false) as HTMLTableSectionElement)
+    : document.createElement('tbody');
+  const frag = document.createDocumentFragment();
+  for (let i = startRow; i <= endRow; i++) {
+    if (rows[i]) frag.appendChild(rows[i].cloneNode(true));
+  }
+  tbodyClone.appendChild(frag);
+  clone.appendChild(tbodyClone);
+  return clone;
+}
+
+function tokenizeParagraph(pEl: HTMLElement): ParagraphToken[] {
+  const tokens: ParagraphToken[] = [];
+  pEl.childNodes.forEach((child) => {
+    if (child.nodeType === Node.TEXT_NODE) {
+      const textNode = child as Text;
+      const raw = textNode.data || '';
+      const regex = /\S+\s*|\s+/g;
+      let match: RegExpExecArray | null;
+      while ((match = regex.exec(raw)) !== null) {
+        tokens.push({
+          kind: 'text',
+          text: match[0],
+          textNode,
+          startOffset: match.index,
+          endOffset: match.index + match[0].length,
+        });
+      }
+    } else {
+      tokens.push({
+        kind: 'node',
+        node: child,
+      });
+    }
+  });
+  return tokens;
+}
+
+function getParagraphMeasureCache(pEl: HTMLElement): ParagraphMeasureCache | null {
+  let cached = paragraphCacheMap.get(pEl);
+  if (cached) return cached;
+  if (pEl.querySelector('img, svg, video, iframe, .katex-display')) {
+    return null;
+  }
+
+  const tokens = tokenizeParagraph(pEl);
+  if (tokens.length < 14) return null;
+
+  const pRect = pEl.getBoundingClientRect();
+  cached = {
+    tokens,
+    pTop: pRect.top,
+    pBottom: pRect.bottom,
+    range: document.createRange(),
+  };
+  paragraphCacheMap.set(pEl, cached);
+  return cached;
+}
+
+function setRangeEndAtToken(range: Range, tok: ParagraphToken): void {
+  if (tok.kind === 'text' && tok.textNode && tok.endOffset !== undefined) {
+    range.setEnd(tok.textNode, tok.endOffset);
+  } else if (tok.node) {
+    range.setEndAfter(tok.node);
+  }
+}
+
+function setRangeStartAtToken(range: Range, tok: ParagraphToken): void {
+  if (tok.kind === 'text' && tok.textNode && tok.startOffset !== undefined) {
+    range.setStart(tok.textNode, tok.startOffset);
+  } else if (tok.node) {
+    range.setStartBefore(tok.node);
+  }
+}
+
+function buildParagraphSlice(
+  pEl: HTMLElement,
+  tokens: ParagraphToken[],
+  startIdx: number,
+  endIdx: number,
+  isHead: boolean,
+  isTail: boolean
+): HTMLElement {
+  const clone = pEl.cloneNode(false) as HTMLElement;
+  if (isHead) {
+    clone.removeAttribute('id');
+    clone.classList.add('is-split-head');
+  }
+  if (isTail) {
+    clone.classList.add('is-split-tail');
+  }
+
+  const frag = document.createDocumentFragment();
+  let textBuf = '';
+  const flushText = () => {
+    if (textBuf) {
+      frag.appendChild(document.createTextNode(textBuf));
+      textBuf = '';
+    }
+  };
+
+  for (let i = startIdx; i < endIdx; i++) {
+    const tok = tokens[i];
+    if (!tok) continue;
+    if (tok.kind === 'text') {
+      textBuf += tok.text!;
+    } else if (tok.node) {
+      flushText();
+      frag.appendChild(tok.node.cloneNode(true));
+    }
+  }
+  flushText();
+
+  if (
+    isHead &&
+    frag.firstChild &&
+    frag.firstChild.nodeType === Node.TEXT_NODE &&
+    frag.firstChild.textContent
+  ) {
+    frag.firstChild.textContent = frag.firstChild.textContent.replace(/^\s+/, '');
+  }
+  if (
+    isTail &&
+    frag.lastChild &&
+    frag.lastChild.nodeType === Node.TEXT_NODE &&
+    frag.lastChild.textContent
+  ) {
+    frag.lastChild.textContent = frag.lastChild.textContent.replace(/\s+$/, '');
+  }
+
+  clone.appendChild(frag);
+  return clone;
+}
+
+/**
+ * Pure-read binary-search paragraph splitter using DOM `Range.getBoundingClientRect()`.
+ * Zero DOM mutations, zero style recalculations, and zero forced layouts.
+ */
+function splitParagraphMeasured(
+  pEl: HTMLElement,
+  blkIdx: number,
+  startToken: number,
+  availableHeight: number,
+  lineH: number,
+  allowSingleLineOrphan: boolean
+): MeasuredSplitStep | null {
+  if (pEl.tagName !== 'P') return null;
+  if (availableHeight < 46 && !allowSingleLineOrphan) return null;
+
+  const cache = getParagraphMeasureCache(pEl);
+  if (!cache) return null;
+
+  const { tokens, pTop, pBottom, range } = cache;
+  const total = tokens.length;
+  if (startToken >= total) return null;
+
+  let baseTop = pTop;
+  if (startToken > 0) {
+    setRangeStartAtToken(range, tokens[startToken]);
+    setRangeEndAtToken(range, tokens[startToken]);
+    const r = range.getBoundingClientRect();
+    if (r.height > 0 || r.top > 0) baseTop = r.top;
+  } else {
+    range.setStart(pEl, 0);
+  }
+
+  const fullRemainingH = pBottom - baseTop;
+  if (startToken > 0 && fullRemainingH <= availableHeight) {
+    const restP = buildParagraphSlice(pEl, tokens, startToken, total, true, false);
+    return {
+      fittingEl: restP,
+      fitHeight: fullRemainingH,
+      nextOffset: total,
+      isComplete: true,
+      descriptor: { k: 'p', b: blkIdx, s: startToken, e: total, h: true, t: false },
+    };
+  }
+
+  if (total - startToken < 12) return null;
+
+  let lo = startToken + 6;
+  let hi = total - 6;
+  let bestCount = -1;
+  let bestHeight = 0;
+
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    setRangeEndAtToken(range, tokens[mid - 1]);
+    const h = range.getBoundingClientRect().bottom - baseTop;
+    if (h <= availableHeight) {
+      bestCount = mid;
+      bestHeight = h;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  if (bestCount < startToken + 6) return null;
+  if (bestHeight < lineH * 1.65 && !allowSingleLineOrphan) return null;
+
+  const isHead = startToken > 0;
+  const fittingP = buildParagraphSlice(
+    pEl,
+    tokens,
+    startToken,
+    bestCount,
+    isHead,
+    true
+  );
+
+  return {
+    fittingEl: fittingP,
+    fitHeight: bestHeight,
+    nextOffset: bestCount,
+    isComplete: bestCount >= total,
+    descriptor: { k: 'p', b: blkIdx, s: startToken, e: bestCount, h: isHead, t: true },
+  };
+}
+
+function materializeDescriptor(
+  desc: SplitNodeDescriptor,
+  masterBlocks: HTMLElement[]
+): HTMLElement {
+  if (typeof desc === 'number') {
+    return masterBlocks[desc];
+  }
+  const blk = masterBlocks[desc.b];
+  if (desc.k === 'p') {
+    const tokens = tokenizeParagraph(blk);
+    return buildParagraphSlice(blk, tokens, desc.s, desc.e, desc.h, desc.t);
+  }
+  if (desc.k === 'l') {
+    const items = Array.from(blk.children) as HTMLElement[];
+    return buildListSlice(blk, items, desc.s, desc.e, desc.c);
+  }
+  if (desc.k === 'c') {
+    const lines = Array.from(
+      blk.querySelectorAll<HTMLElement>('pre.astro-code code > .line')
+    );
+    return buildCodeSlice(blk, lines, desc.s, desc.e, desc.c);
+  }
+  const rows = Array.from(
+    blk.querySelectorAll<HTMLTableRowElement>('tbody > tr')
+  );
+  return buildTableSlice(blk, rows, desc.s, desc.e, desc.c);
+}
+
+let cachedSpreadTemplate: HTMLTemplateElement | null = null;
+
+function getSpreadTemplate(): HTMLTemplateElement {
+  if (cachedSpreadTemplate) return cachedSpreadTemplate;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = `
+    <section class="sheet paper-newsprint" data-kind="piece">
+      <div class="spread spread-article">
+        <div class="pg pg-l article-page">
+          <div class="article-page-top">
+            <span class="running running-l">
+              <a class="running-link"></a>
+            </span>
+          </div>
+          <div class="article-page-flow">
+            <div class="prose-article article-body"></div>
+          </div>
+          <div class="article-page-bottom">
+            <span class="folio folio-l" aria-hidden="true"></span>
+            <div class="article-turn-slot" data-turn-slot="left">
+              <button type="button" class="turn-prompt"></button>
+            </div>
+          </div>
+        </div>
+        <div class="pg pg-r article-page">
+          <div class="article-page-top is-right">
+            <span class="running" aria-hidden="true"></span>
+          </div>
+          <div class="article-page-flow">
+            <div class="prose-article article-body"></div>
+          </div>
+          <div class="article-page-bottom">
+            <div class="article-turn-slot is-right" data-turn-slot="right" hidden>
+              <button type="button" class="turn-prompt"></button>
+            </div>
+            <span class="folio folio-r" aria-hidden="true"></span>
+          </div>
+        </div>
+        <div class="gutter" aria-hidden="true"></div>
+      </div>
+    </section>
+  `;
+  cachedSpreadTemplate = tpl;
+  return tpl;
+}
+
+interface CachedPaginationPlan {
+  footerPageIdx: number;
+  pages: SplitNodeDescriptor[][];
+}
+
+/**
+ * Paginates an open-book Article (`#book-viewport[data-article-book="true"]`)
+ * across two-page `.sheet > .spread.spread-article > .pg-l + .pg-r` spreads
+ * using:
+ * - Single coalesced initial pass gated on preloaded web fonts
+ * - `sessionStorage` page-break descriptor cache for 0-reflow repeat visits
+ * - Single-layout Measure-Once Packer + pure-read binary-search splitters
+ * - Progressive time-sliced spread mounting (Spread 0–1 immediate, rest in 6-spread slices)
+ * - Reading position preservation across viewport resizes
+ */
+export function initBookArticlePagination(): void {
+  const viewport = document.getElementById('book-viewport');
+  const deck = document.getElementById('deck-real');
+  if (!viewport || !deck || viewport.dataset.articleBook !== 'true') return;
+  if (viewport.dataset.articlePaginated === 'true') return;
+  viewport.dataset.articlePaginated = 'true';
+
+  const spread0 = deck.querySelector<HTMLElement>('#spread-0');
+  const proseRoot = spread0?.querySelector<HTMLElement>('#article-prose-root');
+  const initialFooterEl =
+    spread0?.querySelector<HTMLElement>('#article-book-foot');
+  const pg1 = spread0?.querySelector<HTMLElement>('.pg-l');
+  const pg2 = spread0?.querySelector<HTMLElement>('.pg-r');
+  if (!spread0 || !proseRoot || !initialFooterEl || !pg1 || !pg2) return;
+
+  const siteName = viewport.dataset.siteName || "Mo's Articles";
+  const category = viewport.dataset.category || 'Article';
+  const articleTitle = viewport.dataset.articleTitle || 'Article';
+  const articleSlug = viewport.dataset.articleSlug || window.location.pathname;
+  const homeUrl = viewport.dataset.homeUrl || '/';
+  const articleIndex = parseInt(viewport.dataset.articleIndex || '0', 10) || 0;
+
+  // Detach footer and normalize article blocks without full-tree cloning
+  const masterFooter = initialFooterEl;
+  masterFooter.remove();
+
+  const masterBlocks = normalizeRawArticleBlocks(
+    Array.from(proseRoot.children)
+  );
+  proseRoot.textContent = '';
+
+  interface BookPerfPass {
+    pass: number;
+    reason: string;
+    firstSpreadMs: number;
+    durationMs: number;
+    wallDurationMs: number;
+    fromCache: boolean;
+    spreads: number;
+    pages: number;
+    domNodes: number;
+  }
+
+  interface BookPerfReport {
+    passes: BookPerfPass[];
+    passCount: number;
+    totalDurationMs: number;
+    lastSpreadCount: number;
+  }
+
+  const perfReport: BookPerfReport = {
+    passes: [],
+    passCount: 0,
+    totalDurationMs: 0,
+    lastSpreadCount: 0,
+  };
+  (window as unknown as { __bookPerf?: BookPerfReport }).__bookPerf = perfReport;
+
+  const pg1Flow = pg1.querySelector<HTMLElement>('[data-page-flow="1"]')!;
+  const pg2Prose = pg2.querySelector<HTMLElement>('[data-prose-page="2"]')!;
+  const pg1Bottom = pg1.querySelector<HTMLElement>('.article-page-bottom');
+  const pg2Bottom = pg2.querySelector<HTMLElement>('.article-page-bottom');
+  const pg1Turn = pg1.querySelector<HTMLElement>('[data-turn-slot="left"]');
+  const pg2Turn = pg2.querySelector<HTMLElement>('[data-turn-slot="right"]');
+  const topBarEl = pg1.querySelector<HTMLElement>('.article-page-top');
+
+  let paginationRunId = 0;
+
+  const runPagination = async (reason = 'initial'): Promise<void> => {
+    if (!document.body.contains(viewport)) return;
+
+    const myRunId = ++paginationRunId;
+    const passNum = perfReport.passCount + 1;
+    const markStart = `paginate:start:${passNum}`;
+    const measureName = `paginate`;
+    const t0 = performance.now();
+    performance.mark(markStart);
+
+    // 2.5 Preserve reading position across repagination before removing spreads
+    let savedMasterIdx = -1;
+    let savedSpreadIdx = 0;
+    if (reason !== 'initial' && activeEngine) {
+      savedSpreadIdx = activeEngine.getActiveSpreadIndex();
+      if (savedSpreadIdx > 0 && reason === 'resize') {
+        const activeSheet = deck.querySelector<HTMLElement>(
+          `#spread-${savedSpreadIdx}`
+        );
+        const blocksInSpread =
+          activeSheet?.querySelectorAll<HTMLElement>('[data-master-idx]');
+        if (blocksInSpread && blocksInSpread.length > 0) {
+          const pick =
+            blocksInSpread.length > 1 ? blocksInSpread[1] : blocksInSpread[0];
+          if (pick.dataset.masterIdx) {
+            savedMasterIdx = parseInt(pick.dataset.masterIdx, 10);
+          }
+        }
+      }
+    }
+
+    // 1. Remove dynamically created spreads (#spread-1, #spread-2, ...) and clean spread-0
+    const existingSheets = deck.querySelectorAll<HTMLElement>('.sheet');
+    for (let i = 1; i < existingSheets.length; i++) {
+      existingSheets[i].remove();
+    }
+    spread0
+      .querySelectorAll<HTMLElement>('#article-book-foot')
+      .forEach((f) => f.remove());
+    proseRoot.textContent = '';
+    pg2Prose.textContent = '';
+
+    if (pg1Turn) pg1Turn.textContent = '';
+    if (pg2Turn) {
+      pg2Turn.hidden = true;
+      pg2Turn.textContent = '';
+    }
+
+    const stacked = isStackedView();
+    const prevSpread0Display = spread0.style.display;
+    if (stacked) {
+      spread0.style.display = 'block';
+    }
+
+    // Read static page-box dimensions from pg1 (which only holds the article title header)
+    const cs1 = window.getComputedStyle(pg1);
+    const padTop = parseFloat(cs1.paddingTop) || 24;
+    const padBottom = parseFloat(cs1.paddingBottom) || 24;
+    const topBarH = (topBarEl?.offsetHeight || 22) + 8;
+    const bottomBarH = (pg1Bottom?.offsetHeight || 28) + 8;
+    const safetyBuffer = 14;
+
+    const pg1Width = pg1.clientWidth;
+    const pageBoxHeight = stacked
+      ? Math.max(540, Math.round(pg1Width * 1.3158))
+      : pg1.clientHeight;
+    const maxFlowHeight = Math.max(
+      220,
+      pageBoxHeight - padTop - padBottom - topBarH - bottomBarH - safetyBuffer
+    );
+
+    const pg1HeaderH = pg1Flow.offsetHeight;
+    const page1Budget = Math.max(80, maxFlowHeight - pg1HeaderH);
+
+    const numBlocks = masterBlocks.length;
+    const cacheKey = `book-pag-v1:${articleSlug}:${numBlocks}:${Math.round(maxFlowHeight)}:${Math.round(pg1Width)}:${stacked ? 1 : 0}`;
+
+    let cachedPlan: CachedPaginationPlan | null = null;
+    try {
+      const rawCache = sessionStorage.getItem(cacheKey);
+      if (rawCache) {
+        cachedPlan = JSON.parse(rawCache) as CachedPaginationPlan;
+      }
+    } catch {
+      cachedPlan = null;
+    }
+
+    interface PagePlan {
+      nodes: HTMLElement[];
+      descriptors: SplitNodeDescriptor[];
+      usedHeight: number;
+      hasNonHeading: boolean;
+      lastBlockIdx: number;
+      lastBottomMargin: number;
+    }
+
+    let pages: PagePlan[] = [];
+    let footerPageIdx = 1;
+    let fromCache = false;
+
+    if (cachedPlan && Array.isArray(cachedPlan.pages) && cachedPlan.pages.length > 0) {
+      // 2.4 Reconstruct page plans directly from sessionStorage descriptors with 0 DOM measurements
+      fromCache = true;
+      footerPageIdx = cachedPlan.footerPageIdx;
+      pages = cachedPlan.pages.map((descList) => ({
+        nodes: descList.map((d) => materializeDescriptor(d, masterBlocks)),
+        descriptors: descList,
+        usedHeight: 0,
+        hasNonHeading: true,
+        lastBlockIdx: -2,
+        lastBottomMargin: 0,
+      }));
+    } else {
+      // 2. Stage all master blocks directly inside pg2Prose in a single batch write before any read
+      const stageFrag = document.createDocumentFragment();
+      for (let i = 0; i < numBlocks; i++) {
+        const blk = masterBlocks[i];
+        listCacheMap.delete(blk);
+        codeCacheMap.delete(blk);
+        tableCacheMap.delete(blk);
+        paragraphCacheMap.delete(blk);
+        stageFrag.appendChild(blk);
+      }
+      pg2Prose.classList.add('dropcap-article');
+      pg2Prose.appendChild(stageFrag);
+      pg2.insertBefore(masterFooter, pg2Bottom);
+
+      // 3. Single layout read pass for all master blocks + footer (1 layout total!)
+      const baseEm =
+        parseFloat(window.getComputedStyle(pg2Prose).fontSize) || 16.5;
+      const lineH = baseEm * 1.48;
+      const footerH = masterFooter.offsetHeight;
+
+      const blockTops = new Float64Array(numBlocks);
+      const blockHeights = new Float64Array(numBlocks);
+      const blockBottoms = new Float64Array(numBlocks);
+
+      for (let i = 0; i < numBlocks; i++) {
+        const b = masterBlocks[i];
+        const top = b.offsetTop;
+        const h = b.offsetHeight;
+        blockTops[i] = top;
+        blockHeights[i] = h;
+        blockBottoms[i] = top + h;
+      }
+
+      // 4. Pure-arithmetic & zero-reflow packing loop while pg2Prose stays untouched
+      pages = [
+        {
+          nodes: [],
+          descriptors: [],
+          usedHeight: 0,
+          hasNonHeading: false,
+          lastBlockIdx: -2,
+          lastBottomMargin: 0,
+        },
+      ];
+
+      let curPageIdx = 0;
+      const getPagePlan = (idx: number): PagePlan => {
+        while (pages.length <= idx) {
+          pages.push({
+            nodes: [],
+            descriptors: [],
+            usedHeight: 0,
+            hasNonHeading: false,
+            lastBlockIdx: -2,
+            lastBottomMargin: 0,
+          });
+        }
+        return pages[idx];
+      };
+
+      const getBudgetForPage = (idx: number): number =>
+        idx === 0 ? page1Budget : maxFlowHeight;
+
+      let blkIdx = 0;
+      let subOffset = 0;
+
+      while (blkIdx < numBlocks) {
+        const blk = masterBlocks[blkIdx];
+        const isHeading = isHeadingElement(blk);
+        const isImportantBot =
+          blk.classList.contains('code-block-container') ||
+          blk.tagName === 'PRE';
+        const trailingBot = isImportantBot ? 0.65 * baseEm : 0;
+
+        const curPage = getPagePlan(curPageIdx);
+        const budget = getBudgetForPage(curPageIdx);
+        const isFirstOnPage = curPage.nodes.length === 0;
+
+        const topMarginPx = getBlockTopMarginEm(blk) * baseEm;
+        const botMarginPx = getBlockBottomMarginEm(blk) * baseEm;
+
+        let gapBefore = 0;
+        if (isFirstOnPage) {
+          gapBefore = isHeading ? 0 : topMarginPx;
+        } else if (subOffset === 0 && curPage.lastBlockIdx === blkIdx - 1) {
+          gapBefore = Math.max(0, blockTops[blkIdx] - blockBottoms[blkIdx - 1]);
+        } else {
+          gapBefore = Math.max(curPage.lastBottomMargin, topMarginPx);
+        }
+
+        if (subOffset === 0) {
+          const bHeight = blockHeights[blkIdx];
+          if (curPage.usedHeight + gapBefore + bHeight + trailingBot <= budget) {
+            curPage.nodes.push(blk);
+            curPage.descriptors.push(blkIdx);
+            curPage.usedHeight += gapBefore + bHeight;
+            if (!isHeading) curPage.hasNonHeading = true;
+            curPage.lastBlockIdx = blkIdx;
+            curPage.lastBottomMargin = botMarginPx;
+            blkIdx++;
+            continue;
+          }
+        }
+
+        // Block (or continuation) overflows current page — try pure-read splitting on untouched pg2Prose
+        const availForSplit = budget - (curPage.usedHeight + gapBefore);
+        const allowOrphan =
+          curPageIdx > 0 && !curPage.hasNonHeading && isFirstOnPage;
+
+        const splitStep =
+          splitListMeasured(blk, blkIdx, subOffset, availForSplit) ||
+          splitCodeBlockMeasured(
+            blk,
+            blkIdx,
+            subOffset,
+            availForSplit,
+            baseEm
+          ) ||
+          splitTableMeasured(blk, blkIdx, subOffset, availForSplit) ||
+          splitParagraphMeasured(
+            blk,
+            blkIdx,
+            subOffset,
+            availForSplit,
+            lineH,
+            allowOrphan
+          );
+
+        if (splitStep) {
+          curPage.nodes.push(splitStep.fittingEl);
+          curPage.descriptors.push(splitStep.descriptor);
+          curPage.usedHeight += gapBefore + splitStep.fitHeight;
+          curPage.hasNonHeading = true;
+          curPage.lastBlockIdx = -2;
+          curPage.lastBottomMargin = botMarginPx;
+
+          if (splitStep.isComplete) {
+            subOffset = 0;
+            blkIdx++;
+          } else {
+            subOffset = splitStep.nextOffset;
+            curPageIdx++;
+          }
+          continue;
+        }
+
+        // Could not split block on curPage
+        const pageHasPriorBody = curPageIdx === 0 || curPage.hasNonHeading;
+
+        if (!pageHasPriorBody) {
+          if (subOffset === 0) {
+            curPage.nodes.push(blk);
+            curPage.descriptors.push(blkIdx);
+            curPage.usedHeight += gapBefore + blockHeights[blkIdx];
+          } else {
+            const fallbackClone = blk.cloneNode(true) as HTMLElement;
+            fallbackClone.removeAttribute('id');
+            curPage.nodes.push(fallbackClone);
+            curPage.descriptors.push(blkIdx);
+            curPage.usedHeight = budget;
+          }
+          curPage.hasNonHeading = true;
+          curPageIdx++;
+          subOffset = 0;
+          blkIdx++;
+          continue;
+        }
+
+        // Rescue any contiguous chain of trailing headings (H2, H3, H4) at the bottom of curPage
+        const rescuedHeadings: HTMLElement[] = [];
+        const rescuedDescs: SplitNodeDescriptor[] = [];
+        if (subOffset === 0) {
+          while (
+            curPage.nodes.length > 0 &&
+            isHeadingElement(curPage.nodes[curPage.nodes.length - 1])
+          ) {
+            const remainingHasBody =
+              curPageIdx === 0 ||
+              curPage.nodes
+                .slice(0, -1)
+                .some((n) => !isHeadingElement(n));
+            if (!remainingHasBody) break;
+            rescuedHeadings.unshift(curPage.nodes.pop()!);
+            rescuedDescs.unshift(curPage.descriptors.pop()!);
+          }
+        }
+
+        curPageIdx++;
+        const nextPage = getPagePlan(curPageIdx);
+        for (let r = 0; r < rescuedHeadings.length; r++) {
+          const h = rescuedHeadings[r];
+          const hDesc = rescuedDescs[r];
+          const hIdx = typeof hDesc === 'number' ? hDesc : masterBlocks.indexOf(h);
+          const hHeight = hIdx >= 0 ? blockHeights[hIdx] : h.offsetHeight;
+          const hGap =
+            nextPage.nodes.length === 0
+              ? 0
+              : Math.max(
+                  nextPage.lastBottomMargin,
+                  getBlockTopMarginEm(h) * baseEm
+                );
+          nextPage.nodes.push(h);
+          nextPage.descriptors.push(hDesc);
+          nextPage.usedHeight += hGap + hHeight;
+          nextPage.lastBlockIdx = hIdx;
+          nextPage.lastBottomMargin = getBlockBottomMarginEm(h) * baseEm;
+        }
+      }
+
+      // 5. Clear pg2Prose staging container so masterBlocks can be moved into target spreads
+      pg2Prose.classList.remove('dropcap-article');
+      pg2Prose.textContent = '';
+      masterFooter.remove();
+
+      let lastProsePageIdx = pages.length - 1;
+      while (
+        lastProsePageIdx > 0 &&
+        pages[lastProsePageIdx].nodes.length === 0
+      ) {
+        lastProsePageIdx--;
+      }
+
+      if (lastProsePageIdx % 2 === 0) {
+        footerPageIdx = lastProsePageIdx + 1;
+      } else {
+        const rightPlan = getPagePlan(lastProsePageIdx);
+        const rightUsed =
+          (lastProsePageIdx === 0 ? pg1HeaderH : 0) +
+          rightPlan.usedHeight +
+          footerH +
+          12;
+        footerPageIdx =
+          rightUsed <= maxFlowHeight ? lastProsePageIdx : lastProsePageIdx + 2;
+      }
+
+      // 2.4 Persist compact break descriptors to sessionStorage
+      try {
+        const toCache: CachedPaginationPlan = {
+          footerPageIdx,
+          pages: pages
+            .slice(0, lastProsePageIdx + 1)
+            .map((p) => p.descriptors),
+        };
+        sessionStorage.setItem(cacheKey, JSON.stringify(toCache));
+      } catch {
+        // Ignore sessionStorage quota errors
+      }
+    }
+
+    let lastProsePageIdx = pages.length - 1;
+    while (lastProsePageIdx > 0 && pages[lastProsePageIdx].nodes.length === 0) {
+      lastProsePageIdx--;
+    }
+
+    const totalPagesNeeded = Math.max(
+      2,
+      Math.ceil((Math.max(lastProsePageIdx, footerPageIdx) + 1) / 2) * 2
+    );
+    const totalSpreads = totalPagesNeeded / 2;
+
+    // Build masterIdx -> spreadIndex map and id -> spreadIndex map for virtualized spreads
+    const masterIdxToSpread = new Int16Array(numBlocks).fill(-1);
+    const idToSpreadIndex = new Map<string, number>();
+    const rawHashId =
+      window.location.hash.length > 1
+        ? decodeURIComponent(window.location.hash.slice(1))
+        : '';
+
+    for (let p = 0; p < pages.length; p++) {
+      const sIdx = p >> 1;
+      const plan = pages[p];
+      for (let n = 0; n < plan.nodes.length; n++) {
+        const node = plan.nodes[n];
+        const mRaw = node.dataset.masterIdx;
+        if (mRaw !== undefined) {
+          const mIdx = parseInt(mRaw, 10);
+          if (mIdx >= 0 && mIdx < numBlocks && masterIdxToSpread[mIdx] === -1) {
+            masterIdxToSpread[mIdx] = sIdx;
+          }
+        }
+        if (node.id && !idToSpreadIndex.has(node.id)) {
+          idToSpreadIndex.set(node.id, sIdx);
+        }
+        const innerIds = node.querySelectorAll<HTMLElement>('[id]');
+        for (let k = 0; k < innerIds.length; k++) {
+          const innerId = innerIds[k].id;
+          if (innerId && !idToSpreadIndex.has(innerId)) {
+            idToSpreadIndex.set(innerId, sIdx);
+          }
+        }
+      }
+    }
+
+    const hashTargetSpread = rawHashId
+      ? (idToSpreadIndex.get(rawHashId) ?? -1)
+      : -1;
+
+    let initialTargetSpread = 0;
+    if (
+      reason === 'resize' &&
+      savedMasterIdx >= 0 &&
+      savedMasterIdx < numBlocks &&
+      masterIdxToSpread[savedMasterIdx] >= 0
+    ) {
+      initialTargetSpread = masterIdxToSpread[savedMasterIdx];
+    } else if (reason !== 'initial' && savedSpreadIdx > 0) {
+      initialTargetSpread = Math.min(savedSpreadIdx, totalSpreads - 1);
+    } else if (hashTargetSpread > 0) {
+      initialTargetSpread = hashTargetSpread;
+    }
+
+    const tpl = getSpreadTemplate();
+
+    const appendPageNodes = (targetProse: HTMLElement, pageIdx: number): void => {
+      const plan = pages[pageIdx];
+      if (!plan || plan.nodes.length === 0) return;
+      const frag = document.createDocumentFragment();
+      for (let n = 0; n < plan.nodes.length; n++) {
+        const node = plan.nodes[n];
+        if (node.matches('pre.mermaid')) {
+          const mTpl = node.querySelector<HTMLTemplateElement>(
+            'template.mermaid-tpl'
+          );
+          if (mTpl) {
+            node.replaceChildren(mTpl.content);
+          }
+        }
+        frag.appendChild(node);
+      }
+      targetProse.appendChild(frag);
+    };
+
+    const configureRightTurnSlot = (
+      rightTurn: HTMLElement | null,
+      spreadIdx: number
+    ): void => {
+      if (!rightTurn) return;
+      if (spreadIdx < totalSpreads - 1) {
+        rightTurn.hidden = false;
+        let btnR = rightTurn.querySelector<HTMLButtonElement>('.turn-prompt');
+        if (!btnR) {
+          btnR = document.createElement('button');
+          btnR.type = 'button';
+          btnR.className = 'turn-prompt';
+          rightTurn.appendChild(btnR);
+        }
+        btnR.dataset.flipTo = String(spreadIdx + 1);
+        btnR.textContent = `Continued on Page ${spreadIdx * 2 + 3} \u2192`;
+      } else {
+        rightTurn.hidden = true;
+      }
+    };
+
+    const buildAndPopulateSpread = (s: number): HTMLElement => {
+      const pL = s * 2 + 1;
+      const pR = s * 2 + 2;
+      const [lt, dk] =
+        ARTICLE_INK_PAIRS[(articleIndex + s) % ARTICLE_INK_PAIRS.length];
+      const { mx, my } =
+        ARTICLE_OFFSETS[(articleIndex + s) % ARTICLE_OFFSETS.length];
+
+      const fragClone = tpl.content.cloneNode(true) as DocumentFragment;
+      const section = fragClone.firstElementChild as HTMLElement;
+      section.id = `spread-${s}`;
+      section.dataset.spreadIndex = String(s);
+      section.dataset.pageLeft = String(pL);
+      section.dataset.pageRight = String(pR);
+      const spreadTitle = `${articleTitle} (pp. ${pL}–${pR})`;
+      section.dataset.spreadTitle = spreadTitle;
+      section.dataset.title = spreadTitle;
+      section.setAttribute(
+        'aria-label',
+        `${articleTitle}, pages ${pL} and ${pR}`
+      );
+      section.setAttribute(
+        'aria-hidden',
+        s === initialTargetSpread ? 'false' : 'true'
+      );
+      section.classList.add('is-printed');
+      if (s === initialTargetSpread) {
+        section.classList.add('is-active');
+      }
+      section.style.cssText = `--lt:var(--${lt});--dk:var(--${dk});--mx:${mx};--my:${my};--lx:-8px;--ly:5px`;
+
+      const newPgL = section.querySelector<HTMLElement>('.pg-l')!;
+      const newPgR = section.querySelector<HTMLElement>('.pg-r')!;
+      newPgL.dataset.pageNumber = String(pL);
+      newPgR.dataset.pageNumber = String(pR);
+
+      const runningLinkL =
+        newPgL.querySelector<HTMLAnchorElement>('.running-link')!;
+      runningLinkL.href = homeUrl;
+      runningLinkL.textContent = `\u2190 ${siteName} \u00b7 Issue 01`;
+
+      const runningR = newPgR.querySelector<HTMLElement>('.running')!;
+      runningR.textContent = `${siteName} \u00b7 ${category}`;
+
+      const flowL = newPgL.querySelector<HTMLElement>('.article-page-flow')!;
+      const proseL = flowL.firstElementChild as HTMLElement;
+      flowL.dataset.pageFlow = String(pL);
+      proseL.dataset.prosePage = String(pL);
+
+      const flowR = newPgR.querySelector<HTMLElement>('.article-page-flow')!;
+      const proseR = flowR.firstElementChild as HTMLElement;
+      flowR.dataset.pageFlow = String(pR);
+      proseR.dataset.prosePage = String(pR);
+
+      const folioL = newPgL.querySelector<HTMLElement>('.folio-l')!;
+      folioL.textContent = String(pL);
+      const turnL = newPgL.querySelector<HTMLElement>(
+        '[data-turn-slot="left"]'
+      )!;
+      const btnL = turnL.firstElementChild as HTMLButtonElement;
+      btnL.dataset.flipTo = String(s - 1);
+      btnL.textContent = `\u2190 Turn back to Page ${pL - 1}`;
+
+      const folioR = newPgR.querySelector<HTMLElement>('.folio-r')!;
+      folioR.textContent = String(pR);
+      const turnR = newPgR.querySelector<HTMLElement>(
+        '[data-turn-slot="right"]'
+      )!;
+
+      appendPageNodes(proseL, s * 2);
+      appendPageNodes(proseR, s * 2 + 1);
+      configureRightTurnSlot(turnR, s);
+
+      if (footerPageIdx === s * 2 + 1) {
+        const footerClone = masterFooter.cloneNode(true) as HTMLElement;
+        const bottomR = newPgR.querySelector<HTMLElement>(
+          '.article-page-bottom'
+        );
+        newPgR.insertBefore(footerClone, bottomR);
+      }
+
+      return section;
+    };
+
+    // 6. Deck Virtualization (3.2):
+    // Populate Spread 0 (#spread-0 holds #article-prose-root) and lazily mount only [activeSpreadIndex - 1, activeSpreadIndex, activeSpreadIndex + 1]
+    appendPageNodes(proseRoot, 0);
+    appendPageNodes(pg2Prose, 1);
+    configureRightTurnSlot(pg2Turn, 0);
+    if (footerPageIdx === 1) {
+      const footerClone = masterFooter.cloneNode(true) as HTMLElement;
+      pg2.insertBefore(footerClone, pg2Bottom);
+    }
+
+    if (stacked) {
+      spread0.style.display = prevSpread0Display;
+    }
+
+    const spreadCache: (HTMLElement | null)[] = new Array(totalSpreads).fill(
+      null
+    );
+    spreadCache[0] = spread0;
+
+    const getOrCreateSpread = (s: number): HTMLElement | null => {
+      if (s < 0 || s >= totalSpreads) return null;
+      let sheet = spreadCache[s];
+      if (!sheet) {
+        sheet = buildAndPopulateSpread(s);
+        spreadCache[s] = sheet;
+      }
+      return sheet;
+    };
+
+    const syncWindow = (centerIdx: number, extraIdx?: number): boolean => {
+      const keep = new Set<number>([0]);
+      for (let s = centerIdx - 1; s <= centerIdx + 1; s++) {
+        if (s >= 0 && s < totalSpreads) keep.add(s);
+      }
+      if (
+        extraIdx !== undefined &&
+        extraIdx >= 0 &&
+        extraIdx < totalSpreads
+      ) {
+        keep.add(extraIdx);
+      }
+
+      const mountedSheets = deck.querySelectorAll<HTMLElement>('.sheet');
+      for (let i = 0; i < mountedSheets.length; i++) {
+        const el = mountedSheets[i];
+        const sIdx = parseInt(el.dataset.spreadIndex || '0', 10);
+        if (sIdx > 0 && !keep.has(sIdx)) {
+          el.remove();
+        }
+      }
+
+      const frag = document.createDocumentFragment();
+      let hasNew = false;
+      const sortedKeep = Array.from(keep).sort((a, b) => a - b);
+      for (let i = 0; i < sortedKeep.length; i++) {
+        const sIdx = sortedKeep[i];
+        if (sIdx === 0) continue;
+        const sheet = getOrCreateSpread(sIdx);
+        if (sheet && !sheet.isConnected) {
+          frag.appendChild(sheet);
+          hasNew = true;
+        }
+      }
+      if (hasNew) {
+        deck.appendChild(frag);
+      }
+      return hasNew;
+    };
+
+    const virtualDeck: VirtualDeckController = {
+      totalSpreads,
+      getSpread: getOrCreateSpread,
+      syncWindow,
+      idToSpreadIndex,
+    };
+
+    if (activeEngine) {
+      activeEngine.setVirtualDeck(virtualDeck, initialTargetSpread);
+    } else {
+      syncWindow(initialTargetSpread);
+    }
+
+    if (myRunId !== paginationRunId) return;
+
+    const firstSpreadMs = Number((performance.now() - t0).toFixed(2));
+    const durationMs = firstSpreadMs;
+    const wallDurationMs = firstSpreadMs;
+
+    performance.measure(measureName, markStart);
+    perfReport.passCount = passNum;
+    perfReport.totalDurationMs = Number(
+      (perfReport.totalDurationMs + durationMs).toFixed(2)
+    );
+    perfReport.lastSpreadCount = totalSpreads;
+    perfReport.passes.push({
+      pass: passNum,
+      reason,
+      firstSpreadMs,
+      durationMs,
+      wallDurationMs,
+      fromCache,
+      spreads: totalSpreads,
+      pages: totalSpreads * 2,
+      domNodes: deck.querySelectorAll('*').length,
+    });
+
+    viewport.dataset.articlePaginated = 'true';
+    window.dispatchEvent(new CustomEvent('book:paginated'));
+  };
+
+  // 2.1 Coalesce all repagination triggers through a single debounced scheduler
+  let scheduleTimer = 0;
+  let pendingReason = '';
+
+  const schedulePagination = (reason: string, delayMs = 60): void => {
+    pendingReason = reason;
+    window.clearTimeout(scheduleTimer);
+    scheduleTimer = window.setTimeout(() => {
+      scheduleTimer = 0;
+      const r = pendingReason || reason;
+      pendingReason = '';
+      void runPagination(r);
+    }, delayMs);
+  };
+
+  // Gate initial pagination on preloaded web fonts (with 250ms timeout fallback) so cold load runs exactly 1 pass
+  if ('fonts' in document && document.fonts?.ready) {
+    if (document.fonts.status === 'loaded') {
+      void runPagination('initial');
+    } else {
+      let timedOut = false;
+      const fontReady = document.fonts.ready.then(() => 'fonts' as const);
+      const timeout = new Promise<'timeout'>((resolve) =>
+        window.setTimeout(() => resolve('timeout'), 250)
+      );
+      void Promise.race([fontReady, timeout]).then((winner) => {
+        if (winner === 'timeout') {
+          timedOut = true;
+          void runPagination('initial');
+          void fontReady.then(() => {
+            if (timedOut) schedulePagination('fonts-ready', 30);
+          });
+        } else {
+          void runPagination('initial');
+        }
+      });
+    }
+  } else {
+    void runPagination('initial');
+  }
+
+  // Reactive re-pagination when viewport resizes
+  let lastWidth = window.innerWidth;
+  let lastHeight = window.innerHeight;
+
+  window.addEventListener(
+    'resize',
+    () => {
+      if (
+        Math.abs(window.innerWidth - lastWidth) < 2 &&
+        Math.abs(window.innerHeight - lastHeight) < 2
+      ) {
+        return;
+      }
+      lastWidth = window.innerWidth;
+      lastHeight = window.innerHeight;
+      schedulePagination('resize', 120);
+    },
+    { passive: true }
+  );
+}
+
+export function initBookSingleArticle(): void {
+  const viewport = document.getElementById('book-viewport');
+  if (viewport) {
+    initBookFlipEngine();
+    initBookArticlePagination();
+    return;
+  }
+
+  const sheet = document.querySelector<HTMLElement>('.single-sheet');
+  const main = document.querySelector<HTMLElement>('.single-page');
+  if (!sheet || !main) return;
+  if (sheet.dataset.singleInitialized === 'true') return;
+  sheet.dataset.singleInitialized = 'true';
+
+  if (!isReducedMotion()) {
+    document.documentElement.classList.add('js-press');
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => sheet.classList.add('is-printed'))
+    );
+  } else {
+    sheet.classList.add('is-printed');
+  }
+}

@@ -307,9 +307,41 @@ async function main() {
     }
   }
 
+  await ensureRisoGrainTextures();
+
   await fs.mkdir(path.dirname(MANIFEST), { recursive: true });
   await fs.writeFile(MANIFEST, JSON.stringify(manifest, null, 2), 'utf8');
   console.log(`[images] ${uniqueCount} unique image(s) optimized with AVIF + WebP variants.`);
+}
+
+async function ensureRisoGrainTextures() {
+  const deskSvg = Buffer.from(
+    `<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.95' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.2 1.35'/></filter><rect width='96' height='96' filter='url(#n)'/></svg>`
+  );
+  const paperSvg = Buffer.from(
+    `<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='2' seed='4' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .25 0 0 0 0 .22 0 0 0 0 .18 0 0 0 .55 -.17'/></filter><rect width='96' height='96' filter='url(#f)'/></svg>`
+  );
+
+  const publicTexDir = path.join(process.cwd(), 'public', 'textures');
+  const assetTexDir = path.join(process.cwd(), 'src', 'assets', 'textures');
+  await fs.mkdir(publicTexDir, { recursive: true });
+  await fs.mkdir(assetTexDir, { recursive: true });
+
+  const deskOutPub = path.join(publicTexDir, 'desk-grain.webp');
+  const paperOutPub = path.join(publicTexDir, 'paper-grain.webp');
+  const deskOutAsset = path.join(assetTexDir, 'desk-grain.webp');
+  const paperOutAsset = path.join(assetTexDir, 'paper-grain.webp');
+
+  if (!existsSync(deskOutPub) || !existsSync(deskOutAsset)) {
+    const deskWebp = await sharp(deskSvg).webp({ quality: 68, effort: 6 }).toBuffer();
+    await fs.writeFile(deskOutPub, deskWebp);
+    await fs.writeFile(deskOutAsset, deskWebp);
+  }
+  if (!existsSync(paperOutPub) || !existsSync(paperOutAsset)) {
+    const paperWebp = await sharp(paperSvg).webp({ quality: 68, effort: 6 }).toBuffer();
+    await fs.writeFile(paperOutPub, paperWebp);
+    await fs.writeFile(paperOutAsset, paperWebp);
+  }
 }
 
 main().catch((err) => {
