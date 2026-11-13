@@ -85,7 +85,11 @@ const pages: [BookContentsPage, BookContentsPage] = [spread.leftPage, spread.rig
                   {slice.articles.map((article) => (
                     <li class="toc-article-item">
                       <div class="toc-article-row">
-                        <a href={article.url} class="toc-article-link" data-astro-prefetch>
+                        <a
+                          href={article.url}
+                          class="toc-article-link"
+                          data-astro-prefetch={article.isHeavy ? 'tap' : 'hover'}
+                        >
                           {article.title}
                         </a>
                         {article.draft && <span class="toc-badge is-draft">Draft</span>}

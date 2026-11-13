@@ -49,22 +49,46 @@
 </style>
 
 <script>
+  const win = window as Window & { __readingProgressBound?: boolean };
+  let progressAbort: AbortController | null = null;
+  let rafId = 0;
+
+  function cleanupReadingProgress() {
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    if (progressAbort) {
+      progressAbort.abort();
+      progressAbort = null;
+    }
+  }
+
   function setupReadingProgress() {
     if (CSS.supports && CSS.supports('animation-timeline: scroll()')) {
+      cleanupReadingProgress();
       return;
     }
 
     const progressBar = document.getElementById('reading-progress');
     const article = document.querySelector('.article-body');
 
-    if (!progressBar || !article) return;
+    if (!progressBar || !article) {
+      cleanupReadingProgress();
+      return;
+    }
     if (progressBar.dataset.bound === 'true') return;
     progressBar.dataset.bound = 'true';
+
+    cleanupReadingProgress();
+    progressAbort = new AbortController();
+    const { signal } = progressAbort;
 
     let ticking = false;
 
     function update() {
-      if (!progressBar || !article) return;
+      rafId = 0;
+      if (!progressBar || !article || signal.aborted) return;
       const rect = article.getBoundingClientRect();
       const viewportHeight = window.innerHeight;
       const articleHeight = rect.height;
@@ -84,17 +108,22 @@
     }
 
     function onScroll() {
+      if (signal.aborted) return;
       if (!ticking) {
-        window.requestAnimationFrame(update);
+        rafId = window.requestAnimationFrame(update);
         ticking = true;
       }
     }
 
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true, signal });
+    window.addEventListener('resize', onScroll, { passive: true, signal });
     update();
   }
 
   setupReadingProgress();
-  document.addEventListener('astro:page-load', setupReadingProgress);
+  if (!win.__readingProgressBound) {
+    win.__readingProgressBound = true;
+    document.addEventListener('astro:before-swap', cleanupReadingProgress);
+    document.addEventListener('astro:page-load', setupReadingProgress);
+  }
 </script>

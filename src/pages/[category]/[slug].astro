@@ -137,6 +137,7 @@ const steps = [100, 70, 40, 15];
       readingMinutes={readingStats.minutes}
     />
     {hasMath && <link rel="stylesheet" href={katexCssUrl} />}
+    <noscript><style>#article-prose-root[data-paginating='true']{opacity:1;max-height:none;overflow:visible;pointer-events:auto}</style></noscript>
     <ClientRouter />
     <Analytics />
   </head>
@@ -214,6 +215,7 @@ const steps = [100, 70, 40, 15];
                     class="prose-article dropcap-article article-body"
                     id="article-prose-root"
                     data-prose-page="1"
+                    data-paginating="true"
                   >
                     <Content />
                   </div>

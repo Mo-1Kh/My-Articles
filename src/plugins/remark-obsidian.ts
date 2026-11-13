@@ -77,9 +77,9 @@ function renderResponsiveFigure(
   if (avifVariants.length > 0 && webpVariants.length > 0) {
     const avifSrcset = avifVariants.map((v) => `${v.src} ${v.w}w`).join(', ');
     const webpSrcset = webpVariants.map((v) => `${v.src} ${v.w}w`).join(', ');
-    mediaMarkup = `<picture><source type="image/avif" srcset="${avifSrcset}" sizes="${sizesAttr}" /><img src="${imgInfo.optimizedUrl}" srcset="${webpSrcset}" sizes="${sizesAttr}" alt="${safeAlt}" width="${renderWidth}" height="${renderHeight}" ${loadingAttr} decoding="async" class="zoomable-image"${styleAttr}${onloadAttr}${dataFullAttr} /></picture>`;
+    mediaMarkup = `<picture><source type="image/avif" srcset="${avifSrcset}" sizes="${sizesAttr}" /><img src="${imgInfo.optimizedUrl}" srcset="${webpSrcset}" sizes="${sizesAttr}" alt="${safeAlt}" width="${renderWidth}" height="${renderHeight}" ${loadingAttr} decoding="async" class="zoomable-image" tabindex="0" role="button" aria-label="Zoom image: ${safeAlt}"${styleAttr}${onloadAttr}${dataFullAttr} /></picture>`;
   } else {
-    mediaMarkup = `<img src="${imgInfo.optimizedUrl}" alt="${safeAlt}" width="${renderWidth}" height="${renderHeight}" ${loadingAttr} decoding="async" class="zoomable-image"${styleAttr}${onloadAttr}${dataFullAttr} />`;
+    mediaMarkup = `<img src="${imgInfo.optimizedUrl}" alt="${safeAlt}" width="${renderWidth}" height="${renderHeight}" ${loadingAttr} decoding="async" class="zoomable-image" tabindex="0" role="button" aria-label="Zoom image: ${safeAlt}"${styleAttr}${onloadAttr}${dataFullAttr} />`;
   }
 
   const captionMarkup = hasExplicitCaption ? `<figcaption>${safeAlt}</figcaption>` : '';

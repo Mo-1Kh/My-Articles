@@ -13,6 +13,7 @@ export interface BookArticleEntry {
   excerpt: string;
   draft?: boolean;
   isScheduled?: boolean;
+  isHeavy?: boolean;
 }
 
 export interface BookCategorySlice {
@@ -154,6 +155,7 @@ export function paginateBookContents(categoryGroups: CategoryGroup[]): BookConte
         excerpt,
         draft: article.draft,
         isScheduled: article.isScheduled,
+        isHeavy: article.rawBody.length > 30000,
       };
     });
 

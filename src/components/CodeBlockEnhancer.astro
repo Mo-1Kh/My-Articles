@@ -50,6 +50,23 @@
     transition: all 0.15s ease;
   }
 
+  .code-copy-btn::before {
+    content: '';
+    display: inline-block;
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    background-color: currentColor;
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='13' height='13' rx='2' ry='2'/%3E%3Cpath d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='13' height='13' rx='2' ry='2'/%3E%3Cpath d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/%3E%3C/svg%3E");
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-size: contain;
+    mask-size: contain;
+  }
+
   .code-copy-btn:hover {
     color: var(--accent);
     background-color: var(--bg);
@@ -60,6 +77,11 @@
     color: var(--callout-tip-border);
     background-color: var(--callout-tip-bg);
     border-color: var(--callout-tip-border);
+  }
+
+  .code-copy-btn.copied::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
   }
 
   @media (hover: none) {
@@ -98,50 +120,44 @@
 </style>
 
 <script>
-  const COPY_ICON = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-      <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-    </svg>
-    <span class="copy-text">Copy</span>
-  `;
+  const win = window as Window & { __codeCopyDelegated?: boolean };
+  if (!win.__codeCopyDelegated) {
+    win.__codeCopyDelegated = true;
+    const resetTimers = new WeakMap<HTMLButtonElement, number>();
 
-  const COPIED_ICON = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-      <polyline points="20 6 9 17 4 12"></polyline>
-    </svg>
-    <span class="copy-text">Copied!</span>
-  `;
+    document.addEventListener('click', async (event) => {
+      const target = event.target as Element | null;
+      const copyBtn = target?.closest<HTMLButtonElement>('.code-block-container .code-copy-btn');
+      if (!copyBtn) return;
 
-  function setupCodeCopyButtons() {
-    document.querySelectorAll<HTMLButtonElement>('.code-block-container .code-copy-btn').forEach((copyBtn) => {
-      if (copyBtn.dataset.bound === 'true') return;
-      copyBtn.dataset.bound = 'true';
+      const container = copyBtn.closest('.code-block-container');
+      const pre = container?.querySelector<HTMLPreElement>('pre');
+      if (!pre) return;
 
-      copyBtn.addEventListener('click', async () => {
-        const container = copyBtn.closest('.code-block-container');
-        const pre = container?.querySelector<HTMLPreElement>('pre');
-        if (!pre) return;
-        const codeElement = pre.querySelector('code');
-        const textToCopy = codeElement ? codeElement.innerText : pre.innerText;
+      const codeElement = pre.querySelector('code');
+      const textToCopy = codeElement ? codeElement.innerText : pre.innerText;
 
-        try {
-          await navigator.clipboard.writeText(textToCopy);
-          copyBtn.classList.add('copied');
-          copyBtn.innerHTML = COPIED_ICON;
+      try {
+        await navigator.clipboard.writeText(textToCopy);
+        copyBtn.classList.add('copied');
+        const label = copyBtn.querySelector<HTMLElement>('.copy-text');
+        if (label) label.textContent = 'Copied!';
 
-          setTimeout(() => {
-            copyBtn.classList.remove('copied');
-            copyBtn.innerHTML = COPY_ICON;
-          }, 2000);
-        } catch (err) {
-          console.error('Failed to copy code: ', err);
+        const prevTimer = resetTimers.get(copyBtn);
+        if (prevTimer !== undefined) {
+          window.clearTimeout(prevTimer);
         }
-      });
+
+        const timer = window.setTimeout(() => {
+          copyBtn.classList.remove('copied');
+          const curLabel = copyBtn.querySelector<HTMLElement>('.copy-text');
+          if (curLabel) curLabel.textContent = 'Copy';
+          resetTimers.delete(copyBtn);
+        }, 2000);
+        resetTimers.set(copyBtn, timer);
+      } catch (err) {
+        console.error('Failed to copy code: ', err);
+      }
     });
   }
-
-  setupCodeCopyButtons();
-  document.addEventListener('astro:page-load', setupCodeCopyButtons);
-  window.addEventListener('book:paginated', setupCodeCopyButtons);
 </script>

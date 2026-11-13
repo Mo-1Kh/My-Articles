@@ -21,7 +21,7 @@ export default defineConfig({
   },
   build: {
     format: 'directory',
-    inlineStylesheets: 'always',
+    inlineStylesheets: 'never',
   },
   server: {
     port: 4321,

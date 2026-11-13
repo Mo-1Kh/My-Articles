@@ -225,6 +225,8 @@ class Book2DFlipEngine {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.abortController.abort();
+    this.virtualDeck = null;
+    this.activeFlip = null;
   }
 
   /**
@@ -578,12 +580,24 @@ class Book2DFlipEngine {
 
     let fromSheet = this.getSheetForSpread(this.activeSpreadIndex);
     let toSheet = this.getSheetForSpread(targetIndex);
-    if (!fromSheet || !toSheet) {
+    if (
+      !fromSheet ||
+      !toSheet ||
+      !fromSheet.isConnected ||
+      !toSheet.isConnected
+    ) {
       // Target spread is outside the pre-mounted [active-1, active, active+1] window (e.g. pagerail jump)
       this.virtualDeck?.syncWindow(targetIndex, this.activeSpreadIndex);
       fromSheet = this.getSheetForSpread(this.activeSpreadIndex);
       toSheet = this.getSheetForSpread(targetIndex);
-      if (!fromSheet || !toSheet) return;
+      if (
+        !fromSheet ||
+        !toSheet ||
+        !fromSheet.isConnected ||
+        !toSheet.isConnected
+      ) {
+        return;
+      }
     }
 
     const direction: FlipDirection =
@@ -772,6 +786,7 @@ class Book2DFlipEngine {
         }
         rail.appendChild(railFrag);
         this.prevRailIndex = displayIndex;
+        this.syncRailOffset(rail, displayIndex, true);
       } else if (this.prevRailIndex !== displayIndex) {
         const btns = rail.children;
         if (this.prevRailIndex >= 0 && this.prevRailIndex < btns.length) {
@@ -781,7 +796,29 @@ class Book2DFlipEngine {
           btns[displayIndex].setAttribute('aria-current', 'true');
         }
         this.prevRailIndex = displayIndex;
+        this.syncRailOffset(rail, displayIndex, false);
       }
+    }
+  }
+
+  private syncRailOffset(
+    rail: HTMLElement,
+    displayIndex: number,
+    immediate: boolean
+  ): void {
+    const activeBtn = rail.children[displayIndex] as HTMLElement | undefined;
+    if (!activeBtn) return;
+    const btnH = activeBtn.offsetHeight;
+    if (btnH <= 0) return;
+    const activeCenter = activeBtn.offsetTop + btnH * 0.5;
+    if (immediate) {
+      rail.style.transition = 'none';
+      rail.style.setProperty('--rail-y', `${-activeCenter}px`);
+      requestAnimationFrame(() => {
+        rail.style.transition = '';
+      });
+    } else {
+      rail.style.setProperty('--rail-y', `${-activeCenter}px`);
     }
   }
 
@@ -836,6 +873,7 @@ class Book2DFlipEngine {
     document.addEventListener(
       'click',
       (e) => {
+        if (document.querySelector('dialog[open]')) return;
         const target = e.target as HTMLElement | null;
         if (!target) return;
 
@@ -868,6 +906,7 @@ class Book2DFlipEngine {
     window.addEventListener(
       'keydown',
       (e) => {
+        if (document.querySelector('dialog[open]')) return;
         if (e.metaKey || e.ctrlKey || e.altKey) return;
         if (
           e.target instanceof HTMLInputElement ||
@@ -893,7 +932,7 @@ class Book2DFlipEngine {
     this.viewport.addEventListener(
       'wheel',
       (e: WheelEvent) => {
-        if (isStackedView()) return;
+        if (isStackedView() || document.querySelector('dialog[open]')) return;
 
         // Allow native horizontal scrolling inside overflowing code blocks or tables
         const target = e.target as HTMLElement | null;
@@ -949,6 +988,7 @@ class Book2DFlipEngine {
     this.viewport.addEventListener(
       'touchstart',
       (e: TouchEvent) => {
+        if (document.querySelector('dialog[open]')) return;
         if (e.touches.length !== 1) return;
         touchStartX = e.touches[0].clientX;
         touchStartY = e.touches[0].clientY;
@@ -960,6 +1000,7 @@ class Book2DFlipEngine {
     this.viewport.addEventListener(
       'touchend',
       (e: TouchEvent) => {
+        if (document.querySelector('dialog[open]')) return;
         if (e.changedTouches.length !== 1) return;
         const dt = performance.now() - touchStartTime;
         if (dt > 650) return;
@@ -992,6 +1033,10 @@ class Book2DFlipEngine {
           this.clearAllFlipStyles();
           this.syncHUDAndRail();
         }
+        const rail = document.getElementById('book-pagerail');
+        if (rail) {
+          this.syncRailOffset(rail, this.getActiveSpreadIndex(), true);
+        }
       },
       { passive: true, signal }
     );
@@ -999,6 +1044,24 @@ class Book2DFlipEngine {
 }
 
 let activeEngine: Book2DFlipEngine | null = null;
+let paginationAbort: AbortController | null = null;
+let beforeSwapBound = false;
+
+export function destroyBookLifecycle(): void {
+  if (paginationAbort) {
+    paginationAbort.abort();
+    paginationAbort = null;
+  }
+  if (activeEngine) {
+    activeEngine.destroy();
+    activeEngine = null;
+  }
+}
+
+if (typeof document !== 'undefined' && !beforeSwapBound) {
+  beforeSwapBound = true;
+  document.addEventListener('astro:before-swap', destroyBookLifecycle);
+}
 
 export function initBookFlipEngine(): void {
   const viewport = document.getElementById('book-viewport');
@@ -1038,8 +1101,15 @@ const ARTICLE_OFFSETS = [
 
 function isHeadingElement(el: Element | null | undefined): boolean {
   if (!el) return false;
-  const tag = el.tagName;
-  return tag === 'H2' || tag === 'H3' || tag === 'H4';
+  return /^H[1-6]$/.test(el.tagName);
+}
+
+function isCodeBlockElement(el: Element | null | undefined): boolean {
+  if (!el) return false;
+  return (
+    el.classList.contains('code-block-container') ||
+    (el.tagName === 'PRE' && !el.classList.contains('mermaid'))
+  );
 }
 
 function getBlockTopMarginEm(el: HTMLElement): number {
@@ -1047,7 +1117,7 @@ function getBlockTopMarginEm(el: HTMLElement): number {
   if (tag === 'P' || tag === 'UL' || tag === 'OL') return 0;
   if (tag === 'H2') return 0.82 * 1.24;
   if (tag === 'H3') return 0.82 * 1.04;
-  if (tag === 'H4') return 0.82;
+  if (tag === 'H4' || tag === 'H5' || tag === 'H6') return 0.82;
   if (tag === 'HR') return 0.9;
   if (tag === 'FIGURE') return 0.62;
   if (el.classList.contains('katex-display')) return 0.48;
@@ -1058,7 +1128,7 @@ function getBlockBottomMarginEm(el: HTMLElement): number {
   const tag = el.tagName;
   if (tag === 'H2') return 0.32 * 1.24;
   if (tag === 'H3') return 0.32 * 1.04;
-  if (tag === 'H4') return 0.32;
+  if (tag === 'H4' || tag === 'H5' || tag === 'H6') return 0.32;
   if (tag === 'HR') return 0.9;
   if (tag === 'FIGURE') return 0.62;
   if (el.classList.contains('katex-display')) return 0.48;
@@ -1091,10 +1161,6 @@ function normalizeRawArticleBlocks(rawChildren: Element[]): HTMLElement[] {
       normalized.push(h2);
       continue;
     }
-
-    child
-      .querySelectorAll<HTMLElement>('.code-copy-btn[data-bound]')
-      .forEach((btn) => delete btn.dataset.bound);
 
     if (
       child.tagName === 'SECTION' &&
@@ -1131,30 +1197,18 @@ function normalizeRawArticleBlocks(rawChildren: Element[]): HTMLElement[] {
   return normalized;
 }
 
+type SubSliceSpec =
+  | { k: 'seg'; i: number }
+  | { k: 'p'; i: number; s: number; e: number; h: boolean; t: boolean }
+  | { k: 'c'; i: number; s: number; e: number; c: boolean }
+  | { k: 't'; i: number; s: number; e: number; c: boolean }
+  | { k: 'box'; i: number; c: boolean; items: SubSliceSpec[] };
+
 type SplitNodeDescriptor =
   | number
-  | {
-      k: 'l' | 'c' | 't';
-      b: number;
-      s: number;
-      e: number;
-      c: boolean;
-    }
-  | {
-      k: 'p';
-      b: number;
-      s: number;
-      e: number;
-      h: boolean;
-      t: boolean;
-    };
-
-interface ListMeasureCache {
-  items: HTMLElement[];
-  itemTops: number[];
-  itemBottoms: number[];
-  listTop: number;
-}
+  | { k: 'c' | 't'; b: number; s: number; e: number; c: boolean }
+  | { k: 'p'; b: number; s: number; e: number; h: boolean; t: boolean }
+  | { k: 'box'; b: number; c: boolean; items: SubSliceSpec[] };
 
 interface CodeMeasureCache {
   lineSpans: HTMLElement[];
@@ -1167,7 +1221,8 @@ interface TableMeasureCache {
   rows: HTMLTableRowElement[];
   rowTops: number[];
   rowBottoms: number[];
-  shellOverhead: number;
+  headOverhead: number;
+  botOverhead: number;
 }
 
 interface ParagraphToken {
@@ -1177,151 +1232,224 @@ interface ParagraphToken {
   startOffset?: number;
   endOffset?: number;
   node?: Node;
+  hasInk: boolean;
 }
 
-interface ParagraphMeasureCache {
+interface TokenSequenceMeasureCache {
   tokens: ParagraphToken[];
-  pTop: number;
-  pBottom: number;
+  top: number;
+  bottom: number;
   range: Range;
+}
+
+type FlowSegment =
+  | { kind: 'el'; el: HTMLElement }
+  | { kind: 'inline'; nodes: ChildNode[] };
+
+interface FlowContainerMeta {
+  segments: FlowSegment[];
+  segRects: (DOMRect | null)[];
+  isCallout: boolean;
+  calloutTitleEl: HTMLElement | null;
+  calloutContentEl: HTMLElement | null;
+  boxRect: DOMRect;
+  padTopBorder: number;
+  padBotBorder: number;
+}
+
+interface PaginationMeasureCtx {
+  codeMap: WeakMap<HTMLElement, CodeMeasureCache>;
+  tableMap: WeakMap<HTMLElement, TableMeasureCache>;
+  tokenKeyMap: WeakMap<object, TokenSequenceMeasureCache>;
+  flowMap: WeakMap<HTMLElement, FlowContainerMeta>;
+  inlineKeyMap: WeakMap<FlowSegment, object>;
+}
+
+function createMeasureCtx(): PaginationMeasureCtx {
+  return {
+    codeMap: new WeakMap(),
+    tableMap: new WeakMap(),
+    tokenKeyMap: new WeakMap(),
+    flowMap: new WeakMap(),
+    inlineKeyMap: new WeakMap(),
+  };
 }
 
 interface MeasuredSplitStep {
   fittingEl: HTMLElement;
   fitHeight: number;
-  nextOffset: number;
+  nextCursor: number[];
   isComplete: boolean;
   descriptor: SplitNodeDescriptor;
 }
 
-const listCacheMap = new WeakMap<HTMLElement, ListMeasureCache>();
-const codeCacheMap = new WeakMap<HTMLElement, CodeMeasureCache>();
-const tableCacheMap = new WeakMap<HTMLElement, TableMeasureCache>();
-const paragraphCacheMap = new WeakMap<HTMLElement, ParagraphMeasureCache>();
-
-function getListMeasureCache(listEl: HTMLElement): ListMeasureCache | null {
-  let cached = listCacheMap.get(listEl);
-  if (cached) return cached;
-  const items = Array.from(listEl.children) as HTMLElement[];
-  if (items.length < 2) return null;
-  const itemTops = new Array<number>(items.length);
-  const itemBottoms = new Array<number>(items.length);
-  for (let i = 0; i < items.length; i++) {
-    const t = items[i].offsetTop;
-    itemTops[i] = t;
-    itemBottoms[i] = t + items[i].offsetHeight;
-  }
-  cached = {
-    items,
-    itemTops,
-    itemBottoms,
-    listTop: listEl.offsetTop,
-  };
-  listCacheMap.set(listEl, cached);
-  return cached;
+interface SubSplitResult {
+  spec: SubSliceSpec;
+  fittingFrag: HTMLElement | DocumentFragment;
+  fitHeight: number;
+  nextCursor: number[];
+  isComplete: boolean;
 }
 
-function buildListSlice(
-  listEl: HTMLElement,
-  items: HTMLElement[],
-  startItem: number,
-  endItem: number,
-  isContinuation: boolean
-): HTMLElement {
-  const clone = listEl.cloneNode(false) as HTMLElement;
-  if (isContinuation) {
-    clone.removeAttribute('id');
-    if (clone instanceof HTMLOListElement) {
-      const baseStart = listEl instanceof HTMLOListElement ? listEl.start || 1 : 1;
-      clone.start = baseStart + startItem;
+const FLOW_BLOCK_TAGS = new Set([
+  'P',
+  'UL',
+  'OL',
+  'LI',
+  'DIV',
+  'PRE',
+  'BLOCKQUOTE',
+  'TABLE',
+  'HR',
+  'FIGURE',
+  'H1',
+  'H2',
+  'H3',
+  'H4',
+  'H5',
+  'H6',
+  'SECTION',
+]);
+
+function isFlowBlockChild(node: ChildNode): node is HTMLElement {
+  if (!(node instanceof HTMLElement)) return false;
+  return FLOW_BLOCK_TAGS.has(node.tagName) || node.classList.contains('katex-display');
+}
+
+function isBoxSplittable(el: HTMLElement): boolean {
+  const tag = el.tagName;
+  return (
+    tag === 'UL' ||
+    tag === 'OL' ||
+    tag === 'LI' ||
+    tag === 'BLOCKQUOTE' ||
+    el.classList.contains('callout')
+  );
+}
+
+function extractFlowSegments(el: HTMLElement): {
+  segments: FlowSegment[];
+  isCallout: boolean;
+  calloutTitleEl: HTMLElement | null;
+  calloutContentEl: HTMLElement | null;
+} {
+  const tag = el.tagName;
+  if (tag === 'UL' || tag === 'OL') {
+    const segments: FlowSegment[] = [];
+    for (const child of Array.from(el.children)) {
+      if (child instanceof HTMLElement) segments.push({ kind: 'el', el: child });
     }
-  }
-  const frag = document.createDocumentFragment();
-  for (let i = startItem; i <= endItem; i++) {
-    if (items[i]) frag.appendChild(items[i].cloneNode(true));
-  }
-  clone.appendChild(frag);
-  return clone;
-}
-
-/**
- * Pure-read binary-search splitter for `<ul>` / `<ol>` using pre-measured item offsets.
- * Zero DOM mutations inside the measurement container, zero forced reflows.
- */
-function splitListMeasured(
-  listEl: HTMLElement,
-  blkIdx: number,
-  startItem: number,
-  availableHeight: number
-): MeasuredSplitStep | null {
-  if (listEl.tagName !== 'UL' && listEl.tagName !== 'OL') return null;
-  const cache = getListMeasureCache(listEl);
-  if (!cache) return null;
-
-  const { items, itemTops, itemBottoms, listTop } = cache;
-  const total = items.length;
-  if (startItem >= total) return null;
-
-  const baseTop = startItem === 0 ? listTop : itemTops[startItem];
-  const fullRemainingH = itemBottoms[total - 1] - baseTop;
-
-  if (startItem > 0 && fullRemainingH <= availableHeight) {
-    const restList = buildListSlice(listEl, items, startItem, total - 1, true);
-    return {
-      fittingEl: restList,
-      fitHeight: fullRemainingH,
-      nextOffset: total,
-      isComplete: true,
-      descriptor: { k: 'l', b: blkIdx, s: startItem, e: total - 1, c: true },
-    };
+    return { segments, isCallout: false, calloutTitleEl: null, calloutContentEl: null };
   }
 
-  let lo = startItem;
-  let hi = total - 1;
-  let bestEnd = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (itemBottoms[mid] - baseTop <= availableHeight) {
-      bestEnd = mid;
-      lo = mid + 1;
+  const isCallout = el.classList.contains('callout');
+  const calloutTitleEl = isCallout
+    ? el.querySelector<HTMLElement>(':scope > .callout-title')
+    : null;
+  const calloutContentEl = isCallout
+    ? el.querySelector<HTMLElement>(':scope > .callout-content')
+    : null;
+  const sourceEl = calloutContentEl || el;
+
+  const segments: FlowSegment[] = [];
+  let inlineBuf: ChildNode[] = [];
+  const flushInline = () => {
+    if (inlineBuf.length === 0) return;
+    const hasMeaningful = inlineBuf.some(
+      (n) => n.nodeType !== Node.TEXT_NODE || (n.textContent && /\S/.test(n.textContent))
+    );
+    if (hasMeaningful) {
+      segments.push({ kind: 'inline', nodes: inlineBuf });
+    }
+    inlineBuf = [];
+  };
+
+  for (const child of Array.from(sourceEl.childNodes)) {
+    if (isCallout && !calloutContentEl && child === calloutTitleEl) continue;
+    if (isFlowBlockChild(child)) {
+      flushInline();
+      segments.push({ kind: 'el', el: child });
     } else {
-      hi = mid - 1;
+      inlineBuf.push(child);
     }
   }
+  flushInline();
 
-  if (bestEnd < startItem) return null;
-
-  const isCont = startItem > 0;
-  const fittingList = buildListSlice(listEl, items, startItem, bestEnd, isCont);
-  const nextOffset = bestEnd + 1;
-  return {
-    fittingEl: fittingList,
-    fitHeight: itemBottoms[bestEnd] - baseTop,
-    nextOffset,
-    isComplete: nextOffset >= total,
-    descriptor: { k: 'l', b: blkIdx, s: startItem, e: bestEnd, c: isCont },
-  };
+  return { segments, isCallout, calloutTitleEl, calloutContentEl };
 }
 
-function getCodeMeasureCache(containerEl: HTMLElement): CodeMeasureCache | null {
-  let cached = codeCacheMap.get(containerEl);
+function getFlowContainerMeta(
+  el: HTMLElement,
+  ctx: PaginationMeasureCtx
+): FlowContainerMeta {
+  let meta = ctx.flowMap.get(el);
+  if (meta) return meta;
+  const { segments, isCallout, calloutTitleEl, calloutContentEl } =
+    extractFlowSegments(el);
+  const cs = window.getComputedStyle(el);
+  let padTopBorder =
+    (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.borderTopWidth) || 0);
+  let padBotBorder =
+    (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+  if (calloutContentEl) {
+    const csContent = window.getComputedStyle(calloutContentEl);
+    padTopBorder += parseFloat(csContent.paddingTop) || 0;
+    padBotBorder += parseFloat(csContent.paddingBottom) || 0;
+  }
+  meta = {
+    segments,
+    segRects: new Array<DOMRect | null>(segments.length).fill(null),
+    isCallout,
+    calloutTitleEl,
+    calloutContentEl,
+    boxRect: el.getBoundingClientRect(),
+    padTopBorder,
+    padBotBorder,
+  };
+  ctx.flowMap.set(el, meta);
+  return meta;
+}
+
+function getSegRect(meta: FlowContainerMeta, idx: number): DOMRect {
+  const existing = meta.segRects[idx];
+  if (existing) return existing;
+  const seg = meta.segments[idx];
+  let rect: DOMRect;
+  if (seg.kind === 'el') {
+    rect = seg.el.getBoundingClientRect();
+  } else {
+    const range = document.createRange();
+    range.setStartBefore(seg.nodes[0]);
+    range.setEndAfter(seg.nodes[seg.nodes.length - 1]);
+    rect = range.getBoundingClientRect();
+  }
+  meta.segRects[idx] = rect;
+  return rect;
+}
+
+function getCodeMeasureCache(
+  containerEl: HTMLElement,
+  ctx: PaginationMeasureCtx
+): CodeMeasureCache | null {
+  let cached = ctx.codeMap.get(containerEl);
   if (cached) return cached;
-  const codeEl = containerEl.querySelector<HTMLElement>('pre.astro-code code');
+  const codeEl = containerEl.querySelector<HTMLElement>('pre.astro-code code, code');
   if (!codeEl) return null;
   const lineSpans = Array.from(
     codeEl.querySelectorAll<HTMLElement>(':scope > .line')
   );
-  if (lineSpans.length < 4) return null;
+  if (lineSpans.length < 2) return null;
 
   const lineTops = new Array<number>(lineSpans.length);
   const lineBottoms = new Array<number>(lineSpans.length);
   for (let i = 0; i < lineSpans.length; i++) {
-    const t = lineSpans[i].offsetTop;
-    lineTops[i] = t;
-    lineBottoms[i] = t + lineSpans[i].offsetHeight;
+    const r = lineSpans[i].getBoundingClientRect();
+    lineTops[i] = r.top;
+    lineBottoms[i] = r.bottom;
   }
+  const boxRect = containerEl.getBoundingClientRect();
   const totalLinesH = lineBottoms[lineSpans.length - 1] - lineTops[0];
-  const shellOverhead = Math.max(28, containerEl.offsetHeight - totalLinesH);
+  const shellOverhead = Math.max(20, boxRect.height - totalLinesH);
 
   cached = {
     lineSpans,
@@ -1329,88 +1457,8 @@ function getCodeMeasureCache(containerEl: HTMLElement): CodeMeasureCache | null 
     lineBottoms,
     shellOverhead,
   };
-  codeCacheMap.set(containerEl, cached);
+  ctx.codeMap.set(containerEl, cached);
   return cached;
-}
-
-/**
- * Pure-read binary-search splitter for `.code-block-container` using pre-measured `.line` offsets.
- */
-function splitCodeBlockMeasured(
-  containerEl: HTMLElement,
-  blkIdx: number,
-  startLine: number,
-  availableHeight: number,
-  baseEm: number
-): MeasuredSplitStep | null {
-  if (!containerEl.classList.contains('code-block-container')) return null;
-  const cache = getCodeMeasureCache(containerEl);
-  if (!cache) return null;
-
-  const { lineSpans, lineTops, lineBottoms, shellOverhead } = cache;
-  const total = lineSpans.length;
-  if (startLine >= total) return null;
-
-  const botMargin = 0.65 * baseEm;
-  const baseTop = lineTops[startLine];
-  const fullRemainingH = shellOverhead + (lineBottoms[total - 1] - baseTop);
-
-  if (startLine > 0 && fullRemainingH + botMargin <= availableHeight) {
-    const restContainer = buildCodeSlice(containerEl, lineSpans, startLine, total - 1, true);
-    return {
-      fittingEl: restContainer,
-      fitHeight: fullRemainingH,
-      nextOffset: total,
-      isComplete: true,
-      descriptor: { k: 'c', b: blkIdx, s: startLine, e: total - 1, c: true },
-    };
-  }
-
-  const maxLinesH = availableHeight - shellOverhead - botMargin;
-  if (maxLinesH <= 0) return null;
-
-  let lo = startLine;
-  let hi = total - 1;
-  let bestEnd = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (lineBottoms[mid] - baseTop <= maxLinesH) {
-      bestEnd = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-
-  let fitLines = bestEnd - startLine + 1;
-  if (fitLines < 2) return null;
-
-  const remainingLines = total - (bestEnd + 1);
-  if (remainingLines === 1) {
-    if (fitLines >= 3) {
-      bestEnd--;
-      fitLines--;
-    } else {
-      return null;
-    }
-  }
-
-  const isCont = startLine > 0;
-  const sliceContainer = buildCodeSlice(
-    containerEl,
-    lineSpans,
-    startLine,
-    bestEnd,
-    isCont
-  );
-  const nextOffset = bestEnd + 1;
-  return {
-    fittingEl: sliceContainer,
-    fitHeight: shellOverhead + (lineBottoms[bestEnd] - baseTop),
-    nextOffset,
-    isComplete: nextOffset >= total,
-    descriptor: { k: 'c', b: blkIdx, s: startLine, e: bestEnd, c: isCont },
-  };
 }
 
 function buildCodeSlice(
@@ -1432,16 +1480,16 @@ function buildCodeSlice(
         langLabel.textContent = `${langLabel.textContent.trim()} (cont.)`;
       }
     }
-    headerClone
-      .querySelectorAll<HTMLElement>('.code-copy-btn')
-      .forEach((b) => delete b.dataset.bound);
     clone.appendChild(headerClone);
   }
 
-  const origPre = containerEl.querySelector<HTMLElement>('pre.astro-code');
+  const origPre = containerEl.matches('pre')
+    ? containerEl
+    : containerEl.querySelector<HTMLElement>('pre.astro-code, pre');
   const origCode = origPre?.querySelector<HTMLElement>('code');
   if (origPre && origCode) {
-    const preClone = origPre.cloneNode(false) as HTMLElement;
+    const preClone =
+      origPre === containerEl ? null : (origPre.cloneNode(false) as HTMLElement);
     const codeClone = origCode.cloneNode(false) as HTMLElement;
     const frag = document.createDocumentFragment();
     for (let i = startLine; i <= endLine; i++) {
@@ -1450,15 +1498,110 @@ function buildCodeSlice(
       frag.appendChild(lineSpans[i].cloneNode(true));
     }
     codeClone.appendChild(frag);
-    preClone.appendChild(codeClone);
-    clone.appendChild(preClone);
+    if (preClone) {
+      preClone.appendChild(codeClone);
+      clone.appendChild(preClone);
+    } else {
+      clone.appendChild(codeClone);
+    }
   }
 
   return clone;
 }
 
-function getTableMeasureCache(tableEl: HTMLElement): TableMeasureCache | null {
-  let cached = tableCacheMap.get(tableEl);
+function splitCodeCoreMeasured(
+  containerEl: HTMLElement,
+  startLine: number,
+  availableHeight: number,
+  botMarginPx: number,
+  ctx: PaginationMeasureCtx
+): {
+  fittingEl: HTMLElement;
+  fitHeight: number;
+  nextLine: number;
+  endLine: number;
+  isCont: boolean;
+  isComplete: boolean;
+} | null {
+  if (!isCodeBlockElement(containerEl)) return null;
+  const cache = getCodeMeasureCache(containerEl, ctx);
+  if (!cache) return null;
+
+  const { lineSpans, lineTops, lineBottoms, shellOverhead } = cache;
+  const total = lineSpans.length;
+  if (startLine >= total) return null;
+
+  const baseTop = lineTops[startLine];
+  const isCont = startLine > 0;
+  const fullRemainingH = shellOverhead + (lineBottoms[total - 1] - baseTop);
+
+  if (!Number.isFinite(availableHeight) || (isCont && fullRemainingH + botMarginPx <= availableHeight)) {
+    const restContainer = buildCodeSlice(
+      containerEl,
+      lineSpans,
+      startLine,
+      total - 1,
+      isCont
+    );
+    return {
+      fittingEl: restContainer,
+      fitHeight: fullRemainingH,
+      nextLine: total,
+      endLine: total - 1,
+      isCont,
+      isComplete: true,
+    };
+  }
+
+  const maxLinesH = availableHeight - shellOverhead - botMarginPx;
+  if (maxLinesH <= 0) return null;
+
+  let lo = startLine;
+  let hi = total - 1;
+  let bestEnd = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineBottoms[mid] - baseTop <= maxLinesH) {
+      bestEnd = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  if (bestEnd < startLine) return null;
+  let fitLines = bestEnd - startLine + 1;
+  if (fitLines < 2) return null;
+
+  const remainingLines = total - (bestEnd + 1);
+  if (remainingLines === 1 && fitLines >= 3) {
+    bestEnd--;
+    fitLines--;
+  }
+
+  const sliceContainer = buildCodeSlice(
+    containerEl,
+    lineSpans,
+    startLine,
+    bestEnd,
+    isCont
+  );
+  const nextLine = bestEnd + 1;
+  return {
+    fittingEl: sliceContainer,
+    fitHeight: shellOverhead + (lineBottoms[bestEnd] - baseTop),
+    nextLine,
+    endLine: bestEnd,
+    isCont,
+    isComplete: nextLine >= total,
+  };
+}
+
+function getTableMeasureCache(
+  tableEl: HTMLElement,
+  ctx: PaginationMeasureCtx
+): TableMeasureCache | null {
+  let cached = ctx.tableMap.get(tableEl);
   if (cached) return cached;
   const tbody = tableEl.querySelector<HTMLTableSectionElement>('tbody');
   if (!tbody) return null;
@@ -1470,88 +1613,23 @@ function getTableMeasureCache(tableEl: HTMLElement): TableMeasureCache | null {
   const rowTops = new Array<number>(rows.length);
   const rowBottoms = new Array<number>(rows.length);
   for (let i = 0; i < rows.length; i++) {
-    const t = rows[i].offsetTop;
-    rowTops[i] = t;
-    rowBottoms[i] = t + rows[i].offsetHeight;
+    const r = rows[i].getBoundingClientRect();
+    rowTops[i] = r.top;
+    rowBottoms[i] = r.bottom;
   }
-  const totalRowsH = rowBottoms[rows.length - 1] - rowTops[0];
-  const shellOverhead = Math.max(20, tableEl.offsetHeight - totalRowsH);
+  const tRect = tableEl.getBoundingClientRect();
+  const headOverhead = Math.max(0, rowTops[0] - tRect.top);
+  const botOverhead = Math.max(0, tRect.bottom - rowBottoms[rows.length - 1]);
 
   cached = {
     rows,
     rowTops,
     rowBottoms,
-    shellOverhead,
+    headOverhead,
+    botOverhead,
   };
-  tableCacheMap.set(tableEl, cached);
+  ctx.tableMap.set(tableEl, cached);
   return cached;
-}
-
-/**
- * Pure-read binary-search splitter for `<table>` using pre-measured row offsets.
- */
-function splitTableMeasured(
-  tableEl: HTMLElement,
-  blkIdx: number,
-  startRow: number,
-  availableHeight: number
-): MeasuredSplitStep | null {
-  if (tableEl.tagName !== 'TABLE') return null;
-  const cache = getTableMeasureCache(tableEl);
-  if (!cache) return null;
-
-  const { rows, rowTops, rowBottoms, shellOverhead } = cache;
-  const total = rows.length;
-  if (startRow >= total) return null;
-
-  const baseTop = rowTops[startRow];
-  const fullRemainingH = shellOverhead + (rowBottoms[total - 1] - baseTop);
-
-  if (startRow > 0 && fullRemainingH <= availableHeight) {
-    const restTable = buildTableSlice(tableEl, rows, startRow, total - 1, true);
-    return {
-      fittingEl: restTable,
-      fitHeight: fullRemainingH,
-      nextOffset: total,
-      isComplete: true,
-      descriptor: { k: 't', b: blkIdx, s: startRow, e: total - 1, c: true },
-    };
-  }
-
-  const maxRowsH = availableHeight - shellOverhead;
-  if (maxRowsH <= 0) return null;
-
-  let lo = startRow;
-  let hi = total - 1;
-  let bestEnd = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (rowBottoms[mid] - baseTop <= maxRowsH) {
-      bestEnd = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-
-  if (bestEnd < startRow) return null;
-
-  const isCont = startRow > 0;
-  const sliceTable = buildTableSlice(
-    tableEl,
-    rows,
-    startRow,
-    bestEnd,
-    isCont
-  );
-  const nextOffset = bestEnd + 1;
-  return {
-    fittingEl: sliceTable,
-    fitHeight: shellOverhead + (rowBottoms[bestEnd] - baseTop),
-    nextOffset,
-    isComplete: nextOffset >= total,
-    descriptor: { k: 't', b: blkIdx, s: startRow, e: bestEnd, c: isCont },
-  };
 }
 
 function buildTableSlice(
@@ -1580,9 +1658,89 @@ function buildTableSlice(
   return clone;
 }
 
-function tokenizeParagraph(pEl: HTMLElement): ParagraphToken[] {
+function splitTableCoreMeasured(
+  tableEl: HTMLElement,
+  startRow: number,
+  availableHeight: number,
+  ctx: PaginationMeasureCtx
+): {
+  fittingEl: HTMLElement;
+  fitHeight: number;
+  nextRow: number;
+  endRow: number;
+  isCont: boolean;
+  isComplete: boolean;
+} | null {
+  if (tableEl.tagName !== 'TABLE') return null;
+  const cache = getTableMeasureCache(tableEl, ctx);
+  if (!cache) return null;
+
+  const { rows, rowTops, rowBottoms, headOverhead, botOverhead } = cache;
+  const total = rows.length;
+  if (startRow >= total) return null;
+
+  const isCont = startRow > 0;
+  const shellOverhead = headOverhead + botOverhead;
+  const baseTop = rowTops[startRow];
+  const fullRemainingH = shellOverhead + (rowBottoms[total - 1] - baseTop);
+
+  if (!Number.isFinite(availableHeight) || (isCont && fullRemainingH <= availableHeight)) {
+    const restTable = buildTableSlice(
+      tableEl,
+      rows,
+      startRow,
+      total - 1,
+      isCont
+    );
+    return {
+      fittingEl: restTable,
+      fitHeight: fullRemainingH,
+      nextRow: total,
+      endRow: total - 1,
+      isCont,
+      isComplete: true,
+    };
+  }
+
+  const maxRowsH = availableHeight - shellOverhead;
+  if (maxRowsH <= 0) return null;
+
+  let lo = startRow;
+  let hi = total - 1;
+  let bestEnd = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (rowBottoms[mid] - baseTop <= maxRowsH) {
+      bestEnd = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  if (bestEnd < startRow) return null;
+
+  const sliceTable = buildTableSlice(
+    tableEl,
+    rows,
+    startRow,
+    bestEnd,
+    isCont
+  );
+  const nextRow = bestEnd + 1;
+  return {
+    fittingEl: sliceTable,
+    fitHeight: shellOverhead + (rowBottoms[bestEnd] - baseTop),
+    nextRow,
+    endRow: bestEnd,
+    isCont,
+    isComplete: nextRow >= total,
+  };
+}
+
+function tokenizeNodes(nodes: ChildNode[]): ParagraphToken[] {
   const tokens: ParagraphToken[] = [];
-  pEl.childNodes.forEach((child) => {
+  for (const child of nodes) {
     if (child.nodeType === Node.TEXT_NODE) {
       const textNode = child as Text;
       const raw = textNode.data || '';
@@ -1595,36 +1753,59 @@ function tokenizeParagraph(pEl: HTMLElement): ParagraphToken[] {
           textNode,
           startOffset: match.index,
           endOffset: match.index + match[0].length,
+          hasInk: /\S/.test(match[0]),
         });
       }
     } else {
       tokens.push({
         kind: 'node',
         node: child,
+        hasInk: true,
       });
     }
-  });
+  }
   return tokens;
 }
 
-function getParagraphMeasureCache(pEl: HTMLElement): ParagraphMeasureCache | null {
-  let cached = paragraphCacheMap.get(pEl);
-  if (cached) return cached;
-  if (pEl.querySelector('img, svg, video, iframe, .katex-display')) {
-    return null;
+function containsUnbreakableInlineMedia(nodeList: ChildNode[]): boolean {
+  for (const n of nodeList) {
+    if (n instanceof Element) {
+      if (
+        n.matches('img, svg, video, iframe, .katex-display') ||
+        n.querySelector('img, svg, video, iframe, .katex-display')
+      ) {
+        return true;
+      }
+    }
   }
+  return false;
+}
 
-  const tokens = tokenizeParagraph(pEl);
-  if (tokens.length < 14) return null;
+function getTokenSequenceMeasureCache(
+  keyObj: object,
+  nodes: ChildNode[],
+  ctx: PaginationMeasureCtx
+): TokenSequenceMeasureCache | null {
+  let cached = ctx.tokenKeyMap.get(keyObj);
+  if (cached) return cached;
+  if (nodes.length === 0 || containsUnbreakableInlineMedia(nodes)) return null;
 
-  const pRect = pEl.getBoundingClientRect();
+  const tokens = tokenizeNodes(nodes);
+  const inkCount = tokens.reduce((acc, t) => acc + (t.hasInk ? 1 : 0), 0);
+  if (inkCount < 4) return null;
+
+  const range = document.createRange();
+  range.setStartBefore(nodes[0]);
+  range.setEndAfter(nodes[nodes.length - 1]);
+  const rect = range.getBoundingClientRect();
+
   cached = {
     tokens,
-    pTop: pRect.top,
-    pBottom: pRect.bottom,
-    range: document.createRange(),
+    top: rect.top,
+    bottom: rect.bottom,
+    range,
   };
-  paragraphCacheMap.set(pEl, cached);
+  ctx.tokenKeyMap.set(keyObj, cached);
   return cached;
 }
 
@@ -1644,23 +1825,13 @@ function setRangeStartAtToken(range: Range, tok: ParagraphToken): void {
   }
 }
 
-function buildParagraphSlice(
-  pEl: HTMLElement,
+function buildFragmentFromTokens(
   tokens: ParagraphToken[],
   startIdx: number,
   endIdx: number,
   isHead: boolean,
   isTail: boolean
-): HTMLElement {
-  const clone = pEl.cloneNode(false) as HTMLElement;
-  if (isHead) {
-    clone.removeAttribute('id');
-    clone.classList.add('is-split-head');
-  }
-  if (isTail) {
-    clone.classList.add('is-split-tail');
-  }
-
+): DocumentFragment {
   const frag = document.createDocumentFragment();
   let textBuf = '';
   const flushText = () => {
@@ -1699,67 +1870,116 @@ function buildParagraphSlice(
     frag.lastChild.textContent = frag.lastChild.textContent.replace(/\s+$/, '');
   }
 
-  clone.appendChild(frag);
+  return frag;
+}
+
+function buildParagraphElementSlice(
+  pEl: HTMLElement,
+  tokens: ParagraphToken[],
+  startIdx: number,
+  endIdx: number,
+  isHead: boolean,
+  isTail: boolean
+): HTMLElement {
+  const clone = pEl.cloneNode(false) as HTMLElement;
+  if (isHead) {
+    clone.removeAttribute('id');
+    clone.classList.add('is-split-head');
+  }
+  if (isTail) {
+    clone.classList.add('is-split-tail');
+  }
+  clone.appendChild(
+    buildFragmentFromTokens(tokens, startIdx, endIdx, isHead, isTail)
+  );
   return clone;
 }
 
-/**
- * Pure-read binary-search paragraph splitter using DOM `Range.getBoundingClientRect()`.
- * Zero DOM mutations, zero style recalculations, and zero forced layouts.
- */
-function splitParagraphMeasured(
-  pEl: HTMLElement,
-  blkIdx: number,
+function splitTokenSequenceMeasured(
+  keyObj: object,
+  nodes: ChildNode[],
   startToken: number,
   availableHeight: number,
   lineH: number,
-  allowSingleLineOrphan: boolean
-): MeasuredSplitStep | null {
-  if (pEl.tagName !== 'P') return null;
-  if (availableHeight < 46 && !allowSingleLineOrphan) return null;
+  allowSingleLineOrphan: boolean,
+  ctx: PaginationMeasureCtx
+): {
+  tokens: ParagraphToken[];
+  startIdx: number;
+  endIdx: number;
+  isHead: boolean;
+  isTail: boolean;
+  fitHeight: number;
+  isComplete: boolean;
+} | null {
+  if (
+    Number.isFinite(availableHeight) &&
+    availableHeight < lineH * 0.9 &&
+    !allowSingleLineOrphan
+  ) {
+    return null;
+  }
 
-  const cache = getParagraphMeasureCache(pEl);
+  const cache = getTokenSequenceMeasureCache(keyObj, nodes, ctx);
   if (!cache) return null;
 
-  const { tokens, pTop, pBottom, range } = cache;
+  const { tokens, top: wholeTop, bottom: wholeBottom, range } = cache;
   const total = tokens.length;
-  if (startToken >= total) return null;
 
-  let baseTop = pTop;
-  if (startToken > 0) {
-    setRangeStartAtToken(range, tokens[startToken]);
-    setRangeEndAtToken(range, tokens[startToken]);
+  let effStart = startToken;
+  while (effStart < total && !tokens[effStart].hasInk) {
+    effStart++;
+  }
+  if (effStart >= total) return null;
+
+  let baseTop = wholeTop;
+  if (effStart > 0) {
+    setRangeStartAtToken(range, tokens[effStart]);
+    setRangeEndAtToken(range, tokens[effStart]);
     const r = range.getBoundingClientRect();
     if (r.height > 0 || r.top > 0) baseTop = r.top;
   } else {
-    range.setStart(pEl, 0);
+    range.setStartBefore(nodes[0]);
   }
 
-  const fullRemainingH = pBottom - baseTop;
-  if (startToken > 0 && fullRemainingH <= availableHeight) {
-    const restP = buildParagraphSlice(pEl, tokens, startToken, total, true, false);
+  const isHead = startToken > 0;
+  const fullRemainingH = wholeBottom - baseTop;
+  if (
+    !Number.isFinite(availableHeight) ||
+    (isHead && fullRemainingH <= availableHeight)
+  ) {
     return {
-      fittingEl: restP,
-      fitHeight: fullRemainingH,
-      nextOffset: total,
+      tokens,
+      startIdx: effStart,
+      endIdx: total,
+      isHead,
+      isTail: false,
+      fitHeight: Math.max(lineH, fullRemainingH),
       isComplete: true,
-      descriptor: { k: 'p', b: blkIdx, s: startToken, e: total, h: true, t: false },
     };
   }
 
-  if (total - startToken < 12) return null;
+  // Ensure at least 2 ink tokens fit and at least 2 ink tokens remain
+  const inkIndices: number[] = [];
+  for (let i = effStart; i < total; i++) {
+    if (tokens[i].hasInk) inkIndices.push(i);
+  }
+  if (inkIndices.length < 4) return null;
 
-  let lo = startToken + 6;
-  let hi = total - 6;
-  let bestCount = -1;
+  let lo = 1; // at least 2 ink tokens (inkIndices[0..1])
+  let hi = inkIndices.length - 3; // leave at least 2 ink tokens at tail
+  if (hi < lo) return null;
+
+  let bestInkPos = -1;
   let bestHeight = 0;
 
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    setRangeEndAtToken(range, tokens[mid - 1]);
+    const endTokenIdx = inkIndices[mid] + 1;
+    setRangeEndAtToken(range, tokens[endTokenIdx - 1]);
     const h = range.getBoundingClientRect().bottom - baseTop;
     if (h <= availableHeight) {
-      bestCount = mid;
+      bestInkPos = mid;
       bestHeight = h;
       lo = mid + 1;
     } else {
@@ -1767,26 +1987,590 @@ function splitParagraphMeasured(
     }
   }
 
-  if (bestCount < startToken + 6) return null;
-  if (bestHeight < lineH * 1.65 && !allowSingleLineOrphan) return null;
+  if (bestInkPos < 1) return null;
+  if (bestHeight < lineH * 0.85 && !allowSingleLineOrphan) return null;
 
-  const isHead = startToken > 0;
-  const fittingP = buildParagraphSlice(
-    pEl,
-    tokens,
-    startToken,
-    bestCount,
-    isHead,
-    true
-  );
-
+  const endIdx = inkIndices[bestInkPos] + 1;
   return {
-    fittingEl: fittingP,
+    tokens,
+    startIdx: effStart,
+    endIdx,
+    isHead,
+    isTail: true,
     fitHeight: bestHeight,
-    nextOffset: bestCount,
-    isComplete: bestCount >= total,
-    descriptor: { k: 'p', b: blkIdx, s: startToken, e: bestCount, h: isHead, t: true },
+    isComplete: false,
   };
+}
+
+function materializeBoxSpec(
+  boxEl: HTMLElement,
+  spec: { c: boolean; items: SubSliceSpec[] }
+): HTMLElement {
+  const { segments, isCallout, calloutTitleEl, calloutContentEl } =
+    extractFlowSegments(boxEl);
+
+  const clone = boxEl.cloneNode(false) as HTMLElement;
+  if (spec.c) {
+    clone.removeAttribute('id');
+    if (boxEl.tagName === 'LI') {
+      clone.classList.add('is-split-li-cont');
+    } else if (isCallout) {
+      clone.classList.add('is-split-callout-cont');
+    }
+  }
+
+  let appendTarget: HTMLElement = clone;
+  if (isCallout) {
+    if (!spec.c && calloutTitleEl) {
+      clone.appendChild(calloutTitleEl.cloneNode(true));
+    }
+    if (calloutContentEl) {
+      const contentClone = calloutContentEl.cloneNode(false) as HTMLElement;
+      clone.appendChild(contentClone);
+      appendTarget = contentClone;
+    }
+  }
+
+  const isOrderedList = boxEl instanceof HTMLOListElement;
+  const baseStart = isOrderedList ? boxEl.start || 1 : 1;
+  if (isOrderedList && spec.c && spec.items.length > 0) {
+    clone.setAttribute('start', String(baseStart + spec.items[0].i));
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const item of spec.items) {
+    const seg = segments[item.i];
+    if (!seg) continue;
+
+    if (item.k === 'seg') {
+      if (seg.kind === 'el') {
+        const childClone = seg.el.cloneNode(true) as HTMLElement;
+        if (spec.c) childClone.removeAttribute('id');
+        if (isOrderedList && childClone.tagName === 'LI') {
+          childClone.setAttribute('value', String(baseStart + item.i));
+        }
+        frag.appendChild(childClone);
+      } else {
+        for (const n of seg.nodes) {
+          frag.appendChild(n.cloneNode(true));
+        }
+      }
+      continue;
+    }
+
+    if (item.k === 'p') {
+      if (seg.kind === 'el') {
+        const tokens = tokenizeNodes(Array.from(seg.el.childNodes));
+        frag.appendChild(
+          buildParagraphElementSlice(
+            seg.el,
+            tokens,
+            item.s,
+            item.e,
+            item.h,
+            item.t
+          )
+        );
+      } else {
+        const tokens = tokenizeNodes(seg.nodes);
+        frag.appendChild(
+          buildFragmentFromTokens(tokens, item.s, item.e, item.h, item.t)
+        );
+      }
+      continue;
+    }
+
+    if (seg.kind !== 'el') continue;
+
+    if (item.k === 'c') {
+      const lines = Array.from(
+        seg.el.querySelectorAll<HTMLElement>('pre.astro-code code > .line, code > .line')
+      );
+      frag.appendChild(
+        buildCodeSlice(seg.el, lines, item.s, item.e, item.c)
+      );
+      continue;
+    }
+
+    if (item.k === 't') {
+      const rows = Array.from(
+        seg.el.querySelectorAll<HTMLTableRowElement>('tbody > tr')
+      );
+      frag.appendChild(
+        buildTableSlice(seg.el, rows, item.s, item.e, item.c)
+      );
+      continue;
+    }
+
+    if (item.k === 'box') {
+      const childBox = materializeBoxSpec(seg.el, item);
+      if (isOrderedList && childBox.tagName === 'LI') {
+        childBox.setAttribute('value', String(baseStart + item.i));
+      }
+      frag.appendChild(childBox);
+    }
+  }
+
+  appendTarget.appendChild(frag);
+  return clone;
+}
+
+function splitSegmentMeasured(
+  seg: FlowSegment,
+  segIdx: number,
+  cursor: number[],
+  availableHeight: number,
+  lineH: number,
+  baseEm: number,
+  allowOrphan: boolean,
+  ctx: PaginationMeasureCtx
+): SubSplitResult | null {
+  if (seg.kind === 'inline') {
+    let keyObj = ctx.inlineKeyMap.get(seg);
+    if (!keyObj) {
+      keyObj = {};
+      ctx.inlineKeyMap.set(seg, keyObj);
+    }
+    const tokStep = splitTokenSequenceMeasured(
+      keyObj,
+      seg.nodes,
+      cursor[0] ?? 0,
+      availableHeight,
+      lineH,
+      allowOrphan,
+      ctx
+    );
+    if (!tokStep) return null;
+    return {
+      spec: {
+        k: 'p',
+        i: segIdx,
+        s: tokStep.startIdx,
+        e: tokStep.endIdx,
+        h: tokStep.isHead,
+        t: tokStep.isTail,
+      },
+      fittingFrag: buildFragmentFromTokens(
+        tokStep.tokens,
+        tokStep.startIdx,
+        tokStep.endIdx,
+        tokStep.isHead,
+        tokStep.isTail
+      ),
+      fitHeight: tokStep.fitHeight,
+      nextCursor: [tokStep.endIdx],
+      isComplete: tokStep.isComplete,
+    };
+  }
+
+  const el = seg.el;
+  if (el.tagName === 'P') {
+    const tokStep = splitTokenSequenceMeasured(
+      el,
+      Array.from(el.childNodes),
+      cursor[0] ?? 0,
+      availableHeight,
+      lineH,
+      allowOrphan,
+      ctx
+    );
+    if (!tokStep) return null;
+    return {
+      spec: {
+        k: 'p',
+        i: segIdx,
+        s: tokStep.startIdx,
+        e: tokStep.endIdx,
+        h: tokStep.isHead,
+        t: tokStep.isTail,
+      },
+      fittingFrag: buildParagraphElementSlice(
+        el,
+        tokStep.tokens,
+        tokStep.startIdx,
+        tokStep.endIdx,
+        tokStep.isHead,
+        tokStep.isTail
+      ),
+      fitHeight: tokStep.fitHeight,
+      nextCursor: [tokStep.endIdx],
+      isComplete: tokStep.isComplete,
+    };
+  }
+
+  if (isCodeBlockElement(el)) {
+    const cs = window.getComputedStyle(el);
+    const botM = parseFloat(cs.marginBottom) || 0.65 * baseEm;
+    const cStep = splitCodeCoreMeasured(
+      el,
+      cursor[0] ?? 0,
+      availableHeight,
+      botM,
+      ctx
+    );
+    if (!cStep) return null;
+    return {
+      spec: {
+        k: 'c',
+        i: segIdx,
+        s: cursor[0] ?? 0,
+        e: cStep.endLine,
+        c: cStep.isCont,
+      },
+      fittingFrag: cStep.fittingEl,
+      fitHeight: cStep.fitHeight,
+      nextCursor: [cStep.nextLine],
+      isComplete: cStep.isComplete,
+    };
+  }
+
+  if (el.tagName === 'TABLE') {
+    const tStep = splitTableCoreMeasured(el, cursor[0] ?? 0, availableHeight, ctx);
+    if (!tStep) return null;
+    return {
+      spec: {
+        k: 't',
+        i: segIdx,
+        s: cursor[0] ?? 0,
+        e: tStep.endRow,
+        c: tStep.isCont,
+      },
+      fittingFrag: tStep.fittingEl,
+      fitHeight: tStep.fitHeight,
+      nextCursor: [tStep.nextRow],
+      isComplete: tStep.isComplete,
+    };
+  }
+
+  if (isBoxSplittable(el)) {
+    const boxStep = splitBoxMeasured(
+      el,
+      segIdx,
+      cursor,
+      availableHeight,
+      lineH,
+      baseEm,
+      allowOrphan,
+      ctx
+    );
+    return boxStep;
+  }
+
+  return null;
+}
+
+function splitBoxMeasured(
+  boxEl: HTMLElement,
+  selfIdx: number,
+  cursor: number[],
+  availableHeight: number,
+  lineH: number,
+  baseEm: number,
+  allowOrphan: boolean,
+  ctx: PaginationMeasureCtx
+): SubSplitResult | null {
+  const meta = getFlowContainerMeta(boxEl, ctx);
+  const { segments, isCallout, calloutTitleEl, calloutContentEl } = meta;
+  const total = segments.length;
+  if (total === 0) return null;
+
+  const startIdx = cursor[0] ?? 0;
+  const subCursor = cursor.slice(1);
+  if (startIdx >= total) return null;
+
+  const isContinuation = startIdx > 0 || subCursor.length > 0;
+  const firstSeg = segments[startIdx];
+  const firstRect = getSegRect(meta, startIdx);
+
+  let headOverhead = meta.padTopBorder;
+  if (!isContinuation) {
+    headOverhead = Math.max(meta.padTopBorder, firstRect.top - meta.boxRect.top);
+  } else if (
+    subCursor.length === 0 &&
+    firstSeg.kind === 'el' &&
+    meta.padTopBorder > 0
+  ) {
+    headOverhead += Math.max(
+      0,
+      parseFloat(window.getComputedStyle(firstSeg.el).marginTop) || 0
+    );
+  }
+  const botOverhead = meta.padBotBorder;
+
+  const innerAvail = Number.isFinite(availableHeight)
+    ? availableHeight - headOverhead - botOverhead
+    : Infinity;
+  if (Number.isFinite(innerAvail) && innerAvail <= 0) return null;
+
+  const clone = boxEl.cloneNode(false) as HTMLElement;
+  if (isContinuation) {
+    clone.removeAttribute('id');
+    if (boxEl.tagName === 'LI') {
+      clone.classList.add('is-split-li-cont');
+    } else if (isCallout) {
+      clone.classList.add('is-split-callout-cont');
+    }
+  }
+
+  let appendTarget: HTMLElement = clone;
+  if (isCallout) {
+    if (!isContinuation && calloutTitleEl) {
+      clone.appendChild(calloutTitleEl.cloneNode(true));
+    }
+    if (calloutContentEl) {
+      const contentClone = calloutContentEl.cloneNode(false) as HTMLElement;
+      clone.appendChild(contentClone);
+      appendTarget = contentClone;
+    }
+  }
+
+  const isOrderedList = boxEl instanceof HTMLOListElement;
+  const baseStart = isOrderedList ? boxEl.start || 1 : 1;
+  if (isOrderedList && isContinuation) {
+    clone.setAttribute('start', String(baseStart + startIdx));
+  }
+
+  const items: SubSliceSpec[] = [];
+  const frag = document.createDocumentFragment();
+  let usedInside = 0;
+  let prevBottom = firstRect.top;
+
+  for (let i = startIdx; i < total; i++) {
+    const seg = segments[i];
+    const segRect = getSegRect(meta, i);
+
+    if (i === startIdx && subCursor.length > 0) {
+      const step = splitSegmentMeasured(
+        seg,
+        i,
+        subCursor,
+        innerAvail,
+        lineH,
+        baseEm,
+        allowOrphan,
+        ctx
+      );
+      if (!step) return null;
+      items.push(step.spec);
+      if (isOrderedList && step.fittingFrag instanceof HTMLElement && step.fittingFrag.tagName === 'LI') {
+        step.fittingFrag.setAttribute('value', String(baseStart + i));
+      }
+      frag.appendChild(step.fittingFrag);
+      usedInside += step.fitHeight;
+      prevBottom = segRect.bottom;
+
+      if (!step.isComplete) {
+        appendTarget.appendChild(frag);
+        return {
+          spec: { k: 'box', i: selfIdx, c: isContinuation, items },
+          fittingFrag: clone,
+          fitHeight: headOverhead + usedInside + botOverhead,
+          nextCursor: [i, ...step.nextCursor],
+          isComplete: false,
+        };
+      }
+      continue;
+    }
+
+    const gap = items.length === 0 ? 0 : Math.max(0, segRect.top - prevBottom);
+    const segH = Math.max(0, segRect.bottom - segRect.top);
+    const rem = Number.isFinite(innerAvail)
+      ? innerAvail - usedInside - gap
+      : Infinity;
+
+    if (segH <= rem) {
+      items.push({ k: 'seg', i });
+      if (seg.kind === 'el') {
+        const childClone = seg.el.cloneNode(true) as HTMLElement;
+        if (isContinuation) childClone.removeAttribute('id');
+        if (isOrderedList && childClone.tagName === 'LI') {
+          childClone.setAttribute('value', String(baseStart + i));
+        }
+        frag.appendChild(childClone);
+      } else {
+        for (const n of seg.nodes) {
+          frag.appendChild(n.cloneNode(true));
+        }
+      }
+      usedInside += gap + segH;
+      prevBottom = segRect.bottom;
+      continue;
+    }
+
+    if (rem > 0) {
+      const subStep = splitSegmentMeasured(
+        seg,
+        i,
+        [],
+        rem,
+        lineH,
+        baseEm,
+        allowOrphan && items.length === 0,
+        ctx
+      );
+      if (subStep) {
+        items.push(subStep.spec);
+        if (isOrderedList && subStep.fittingFrag instanceof HTMLElement && subStep.fittingFrag.tagName === 'LI') {
+          subStep.fittingFrag.setAttribute('value', String(baseStart + i));
+        }
+        frag.appendChild(subStep.fittingFrag);
+        usedInside += gap + subStep.fitHeight;
+        prevBottom = segRect.bottom;
+
+        if (!subStep.isComplete) {
+          appendTarget.appendChild(frag);
+          return {
+            spec: { k: 'box', i: selfIdx, c: isContinuation, items },
+            fittingFrag: clone,
+            fitHeight: headOverhead + usedInside + botOverhead,
+            nextCursor: [i, ...subStep.nextCursor],
+            isComplete: false,
+          };
+        }
+        continue;
+      }
+    }
+
+    if (items.length === 0) return null;
+    appendTarget.appendChild(frag);
+    return {
+      spec: { k: 'box', i: selfIdx, c: isContinuation, items },
+      fittingFrag: clone,
+      fitHeight: headOverhead + usedInside + botOverhead,
+      nextCursor: [i],
+      isComplete: false,
+    };
+  }
+
+  if (items.length === 0) return null;
+  appendTarget.appendChild(frag);
+  return {
+    spec: { k: 'box', i: selfIdx, c: isContinuation, items },
+    fittingFrag: clone,
+    fitHeight: headOverhead + usedInside + botOverhead,
+    nextCursor: [total],
+    isComplete: true,
+  };
+}
+
+function splitBlockMeasured(
+  blk: HTMLElement,
+  blkIdx: number,
+  cursor: number[],
+  availableHeight: number,
+  lineH: number,
+  baseEm: number,
+  allowSingleLineOrphan: boolean,
+  ctx: PaginationMeasureCtx
+): MeasuredSplitStep | null {
+  if (blk.tagName === 'P') {
+    const tokStep = splitTokenSequenceMeasured(
+      blk,
+      Array.from(blk.childNodes),
+      cursor[0] ?? 0,
+      availableHeight,
+      lineH,
+      allowSingleLineOrphan,
+      ctx
+    );
+    if (!tokStep) return null;
+    return {
+      fittingEl: buildParagraphElementSlice(
+        blk,
+        tokStep.tokens,
+        tokStep.startIdx,
+        tokStep.endIdx,
+        tokStep.isHead,
+        tokStep.isTail
+      ),
+      fitHeight: tokStep.fitHeight,
+      nextCursor: [tokStep.endIdx],
+      isComplete: tokStep.isComplete,
+      descriptor: {
+        k: 'p',
+        b: blkIdx,
+        s: tokStep.startIdx,
+        e: tokStep.endIdx,
+        h: tokStep.isHead,
+        t: tokStep.isTail,
+      },
+    };
+  }
+
+  if (isCodeBlockElement(blk)) {
+    const cStep = splitCodeCoreMeasured(
+      blk,
+      cursor[0] ?? 0,
+      availableHeight,
+      0,
+      ctx
+    );
+    if (!cStep) return null;
+    return {
+      fittingEl: cStep.fittingEl,
+      fitHeight: cStep.fitHeight,
+      nextCursor: [cStep.nextLine],
+      isComplete: cStep.isComplete,
+      descriptor: {
+        k: 'c',
+        b: blkIdx,
+        s: cursor[0] ?? 0,
+        e: cStep.endLine,
+        c: cStep.isCont,
+      },
+    };
+  }
+
+  if (blk.tagName === 'TABLE') {
+    const tStep = splitTableCoreMeasured(
+      blk,
+      cursor[0] ?? 0,
+      availableHeight,
+      ctx
+    );
+    if (!tStep) return null;
+    return {
+      fittingEl: tStep.fittingEl,
+      fitHeight: tStep.fitHeight,
+      nextCursor: [tStep.nextRow],
+      isComplete: tStep.isComplete,
+      descriptor: {
+        k: 't',
+        b: blkIdx,
+        s: cursor[0] ?? 0,
+        e: tStep.endRow,
+        c: tStep.isCont,
+      },
+    };
+  }
+
+  if (isBoxSplittable(blk)) {
+    const boxStep = splitBoxMeasured(
+      blk,
+      blkIdx,
+      cursor,
+      availableHeight,
+      lineH,
+      baseEm,
+      allowSingleLineOrphan,
+      ctx
+    );
+    if (!boxStep || boxStep.spec.k !== 'box') return null;
+    return {
+      fittingEl: boxStep.fittingFrag as HTMLElement,
+      fitHeight: boxStep.fitHeight,
+      nextCursor: boxStep.nextCursor,
+      isComplete: boxStep.isComplete,
+      descriptor: {
+        k: 'box',
+        b: blkIdx,
+        c: boxStep.spec.c,
+        items: boxStep.spec.items,
+      },
+    };
+  }
+
+  return null;
 }
 
 function materializeDescriptor(
@@ -1798,16 +2582,22 @@ function materializeDescriptor(
   }
   const blk = masterBlocks[desc.b];
   if (desc.k === 'p') {
-    const tokens = tokenizeParagraph(blk);
-    return buildParagraphSlice(blk, tokens, desc.s, desc.e, desc.h, desc.t);
+    const tokens = tokenizeNodes(Array.from(blk.childNodes));
+    return buildParagraphElementSlice(
+      blk,
+      tokens,
+      desc.s,
+      desc.e,
+      desc.h,
+      desc.t
+    );
   }
-  if (desc.k === 'l') {
-    const items = Array.from(blk.children) as HTMLElement[];
-    return buildListSlice(blk, items, desc.s, desc.e, desc.c);
+  if (desc.k === 'box') {
+    return materializeBoxSpec(blk, desc);
   }
   if (desc.k === 'c') {
     const lines = Array.from(
-      blk.querySelectorAll<HTMLElement>('pre.astro-code code > .line')
+      blk.querySelectorAll<HTMLElement>('pre.astro-code code > .line, code > .line')
     );
     return buildCodeSlice(blk, lines, desc.s, desc.e, desc.c);
   }
@@ -1944,10 +2734,41 @@ export function initBookArticlePagination(): void {
   const pg2Turn = pg2.querySelector<HTMLElement>('[data-turn-slot="right"]');
   const topBarEl = pg1.querySelector<HTMLElement>('.article-page-top');
 
-  let paginationRunId = 0;
+  if (paginationAbort) {
+    paginationAbort.abort();
+    paginationAbort = null;
+  }
+  paginationAbort = new AbortController();
+  const pgSignal = paginationAbort.signal;
 
-  const runPagination = async (reason = 'initial'): Promise<void> => {
-    if (!document.body.contains(viewport)) return;
+  let paginationRunId = 0;
+  let isPaginating = false;
+  let queuedReason: string | null = null;
+  let scheduleTimer = 0;
+  let fontFallbackTimer = 0;
+  let pendingReason = '';
+  let latestSpreadCache: (HTMLElement | null)[] | null = null;
+
+  pgSignal.addEventListener(
+    'abort',
+    () => {
+      window.clearTimeout(scheduleTimer);
+      scheduleTimer = 0;
+      window.clearTimeout(fontFallbackTimer);
+      fontFallbackTimer = 0;
+      pendingReason = '';
+      queuedReason = null;
+      if (latestSpreadCache) {
+        latestSpreadCache.length = 0;
+        latestSpreadCache = null;
+      }
+      masterBlocks.length = 0;
+    },
+    { once: true }
+  );
+
+  const runPaginationPass = (reason = 'initial'): void => {
+    if (pgSignal.aborted || !document.body.contains(viewport)) return;
 
     const myRunId = ++paginationRunId;
     const passNum = perfReport.passCount + 1;
@@ -2004,9 +2825,16 @@ export function initBookArticlePagination(): void {
     const cs1 = window.getComputedStyle(pg1);
     const padTop = parseFloat(cs1.paddingTop) || 24;
     const padBottom = parseFloat(cs1.paddingBottom) || 24;
-    const topBarH = (topBarEl?.offsetHeight || 22) + 8;
-    const bottomBarH = (pg1Bottom?.offsetHeight || 28) + 8;
-    const safetyBuffer = 14;
+    const topBarCs = topBarEl ? window.getComputedStyle(topBarEl) : null;
+    const topBarH =
+      (topBarEl?.offsetHeight || 22) +
+      (topBarCs ? parseFloat(topBarCs.marginBottom) || 0 : 8);
+    const bottomBarH = Math.max(
+      pg1Bottom?.offsetHeight || 0,
+      pg2Bottom?.offsetHeight || 0,
+      28
+    );
+    const safetyBuffer = 4;
 
     const pg1Width = pg1.clientWidth;
     const pageBoxHeight = stacked
@@ -2021,7 +2849,8 @@ export function initBookArticlePagination(): void {
     const page1Budget = Math.max(80, maxFlowHeight - pg1HeaderH);
 
     const numBlocks = masterBlocks.length;
-    const cacheKey = `book-pag-v1:${articleSlug}:${numBlocks}:${Math.round(maxFlowHeight)}:${Math.round(pg1Width)}:${stacked ? 1 : 0}`;
+    const fontKey = Math.round((parseFloat(cs1.fontSize) || 18) * 10);
+    const cacheKey = `book-pag-v4:${articleSlug}:${numBlocks}:${Math.round(maxFlowHeight)}:${Math.round(pg1Width)}:${fontKey}:${stacked ? 1 : 0}`;
 
     let cachedPlan: CachedPaginationPlan | null = null;
     try {
@@ -2060,14 +2889,10 @@ export function initBookArticlePagination(): void {
       }));
     } else {
       // 2. Stage all master blocks directly inside pg2Prose in a single batch write before any read
+      const measureCtx = createMeasureCtx();
       const stageFrag = document.createDocumentFragment();
       for (let i = 0; i < numBlocks; i++) {
-        const blk = masterBlocks[i];
-        listCacheMap.delete(blk);
-        codeCacheMap.delete(blk);
-        tableCacheMap.delete(blk);
-        paragraphCacheMap.delete(blk);
-        stageFrag.appendChild(blk);
+        stageFrag.appendChild(masterBlocks[i]);
       }
       pg2Prose.classList.add('dropcap-article');
       pg2Prose.appendChild(stageFrag);
@@ -2123,15 +2948,11 @@ export function initBookArticlePagination(): void {
         idx === 0 ? page1Budget : maxFlowHeight;
 
       let blkIdx = 0;
-      let subOffset = 0;
+      let subCursor: number[] | null = null;
 
       while (blkIdx < numBlocks) {
         const blk = masterBlocks[blkIdx];
         const isHeading = isHeadingElement(blk);
-        const isImportantBot =
-          blk.classList.contains('code-block-container') ||
-          blk.tagName === 'PRE';
-        const trailingBot = isImportantBot ? 0.65 * baseEm : 0;
 
         const curPage = getPagePlan(curPageIdx);
         const budget = getBudgetForPage(curPageIdx);
@@ -2142,16 +2963,16 @@ export function initBookArticlePagination(): void {
 
         let gapBefore = 0;
         if (isFirstOnPage) {
-          gapBefore = isHeading ? 0 : topMarginPx;
-        } else if (subOffset === 0 && curPage.lastBlockIdx === blkIdx - 1) {
+          gapBefore = 0;
+        } else if (!subCursor && curPage.lastBlockIdx === blkIdx - 1) {
           gapBefore = Math.max(0, blockTops[blkIdx] - blockBottoms[blkIdx - 1]);
         } else {
           gapBefore = Math.max(curPage.lastBottomMargin, topMarginPx);
         }
 
-        if (subOffset === 0) {
+        if (!subCursor) {
           const bHeight = blockHeights[blkIdx];
-          if (curPage.usedHeight + gapBefore + bHeight + trailingBot <= budget) {
+          if (curPage.usedHeight + gapBefore + bHeight <= budget) {
             curPage.nodes.push(blk);
             curPage.descriptors.push(blkIdx);
             curPage.usedHeight += gapBefore + bHeight;
@@ -2168,24 +2989,16 @@ export function initBookArticlePagination(): void {
         const allowOrphan =
           curPageIdx > 0 && !curPage.hasNonHeading && isFirstOnPage;
 
-        const splitStep =
-          splitListMeasured(blk, blkIdx, subOffset, availForSplit) ||
-          splitCodeBlockMeasured(
-            blk,
-            blkIdx,
-            subOffset,
-            availForSplit,
-            baseEm
-          ) ||
-          splitTableMeasured(blk, blkIdx, subOffset, availForSplit) ||
-          splitParagraphMeasured(
-            blk,
-            blkIdx,
-            subOffset,
-            availForSplit,
-            lineH,
-            allowOrphan
-          );
+        const splitStep = splitBlockMeasured(
+          blk,
+          blkIdx,
+          subCursor ?? [],
+          availForSplit,
+          lineH,
+          baseEm,
+          allowOrphan,
+          measureCtx
+        );
 
         if (splitStep) {
           curPage.nodes.push(splitStep.fittingEl);
@@ -2196,10 +3009,10 @@ export function initBookArticlePagination(): void {
           curPage.lastBottomMargin = botMarginPx;
 
           if (splitStep.isComplete) {
-            subOffset = 0;
+            subCursor = null;
             blkIdx++;
           } else {
-            subOffset = splitStep.nextOffset;
+            subCursor = splitStep.nextCursor;
             curPageIdx++;
           }
           continue;
@@ -2209,28 +3022,38 @@ export function initBookArticlePagination(): void {
         const pageHasPriorBody = curPageIdx === 0 || curPage.hasNonHeading;
 
         if (!pageHasPriorBody) {
-          if (subOffset === 0) {
+          if (!subCursor) {
             curPage.nodes.push(blk);
             curPage.descriptors.push(blkIdx);
             curPage.usedHeight += gapBefore + blockHeights[blkIdx];
           } else {
-            const fallbackClone = blk.cloneNode(true) as HTMLElement;
-            fallbackClone.removeAttribute('id');
-            curPage.nodes.push(fallbackClone);
-            curPage.descriptors.push(blkIdx);
-            curPage.usedHeight = budget;
+            const tailStep = splitBlockMeasured(
+              blk,
+              blkIdx,
+              subCursor,
+              Infinity,
+              lineH,
+              baseEm,
+              true,
+              measureCtx
+            );
+            if (tailStep) {
+              curPage.nodes.push(tailStep.fittingEl);
+              curPage.descriptors.push(tailStep.descriptor);
+              curPage.usedHeight += gapBefore + tailStep.fitHeight;
+            }
           }
           curPage.hasNonHeading = true;
           curPageIdx++;
-          subOffset = 0;
+          subCursor = null;
           blkIdx++;
           continue;
         }
 
-        // Rescue any contiguous chain of trailing headings (H2, H3, H4) at the bottom of curPage
+        // Only keep section headings attached to the following element when it is a code block
         const rescuedHeadings: HTMLElement[] = [];
         const rescuedDescs: SplitNodeDescriptor[] = [];
-        if (subOffset === 0) {
+        if (!subCursor && isCodeBlockElement(blk)) {
           while (
             curPage.nodes.length > 0 &&
             isHeadingElement(curPage.nodes[curPage.nodes.length - 1])
@@ -2375,17 +3198,29 @@ export function initBookArticlePagination(): void {
     const appendPageNodes = (targetProse: HTMLElement, pageIdx: number): void => {
       const plan = pages[pageIdx];
       if (!plan || plan.nodes.length === 0) return;
-      const frag = document.createDocumentFragment();
-      for (let n = 0; n < plan.nodes.length; n++) {
-        const node = plan.nodes[n];
-        if (node.matches('pre.mermaid')) {
-          const mTpl = node.querySelector<HTMLTemplateElement>(
+      const hydrateMermaid = (root: HTMLElement): void => {
+        if (root.matches('pre.mermaid')) {
+          const mTpl = root.querySelector<HTMLTemplateElement>(
             'template.mermaid-tpl'
           );
           if (mTpl) {
-            node.replaceChildren(mTpl.content);
+            root.replaceChildren(mTpl.content);
           }
+          return;
         }
+        root.querySelectorAll<HTMLElement>('pre.mermaid').forEach((mNode) => {
+          const mTpl = mNode.querySelector<HTMLTemplateElement>(
+            'template.mermaid-tpl'
+          );
+          if (mTpl) {
+            mNode.replaceChildren(mTpl.content);
+          }
+        });
+      };
+      const frag = document.createDocumentFragment();
+      for (let n = 0; n < plan.nodes.length; n++) {
+        const node = plan.nodes[n];
+        hydrateMermaid(node);
         frag.appendChild(node);
       }
       targetProse.appendChild(frag);
@@ -2500,6 +3335,7 @@ export function initBookArticlePagination(): void {
     // Populate Spread 0 (#spread-0 holds #article-prose-root) and lazily mount only [activeSpreadIndex - 1, activeSpreadIndex, activeSpreadIndex + 1]
     appendPageNodes(proseRoot, 0);
     appendPageNodes(pg2Prose, 1);
+    proseRoot.removeAttribute('data-paginating');
     configureRightTurnSlot(pg2Turn, 0);
     if (footerPageIdx === 1) {
       const footerClone = masterFooter.cloneNode(true) as HTMLElement;
@@ -2510,12 +3346,17 @@ export function initBookArticlePagination(): void {
       spread0.style.display = prevSpread0Display;
     }
 
+    if (latestSpreadCache) {
+      latestSpreadCache.length = 0;
+    }
     const spreadCache: (HTMLElement | null)[] = new Array(totalSpreads).fill(
       null
     );
     spreadCache[0] = spread0;
+    latestSpreadCache = spreadCache;
 
     const getOrCreateSpread = (s: number): HTMLElement | null => {
+      if (pgSignal.aborted) return null;
       if (s < 0 || s >= totalSpreads) return null;
       let sheet = spreadCache[s];
       if (!sheet) {
@@ -2526,6 +3367,7 @@ export function initBookArticlePagination(): void {
     };
 
     const syncWindow = (centerIdx: number, extraIdx?: number): boolean => {
+      if (pgSignal.aborted) return false;
       const keep = new Set<number>([0]);
       for (let s = centerIdx - 1; s <= centerIdx + 1; s++) {
         if (s >= 0 && s < totalSpreads) keep.add(s);
@@ -2578,7 +3420,7 @@ export function initBookArticlePagination(): void {
       syncWindow(initialTargetSpread);
     }
 
-    if (myRunId !== paginationRunId) return;
+    if (pgSignal.aborted || myRunId !== paginationRunId) return;
 
     const firstSpreadMs = Number((performance.now() - t0).toFixed(2));
     const durationMs = firstSpreadMs;
@@ -2606,15 +3448,35 @@ export function initBookArticlePagination(): void {
     window.dispatchEvent(new CustomEvent('book:paginated'));
   };
 
-  // 2.1 Coalesce all repagination triggers through a single debounced scheduler
-  let scheduleTimer = 0;
-  let pendingReason = '';
+  // 2.1 Coalesce all repagination triggers through a single debounced scheduler + re-entrancy guard
+  const runPagination = async (reason = 'initial'): Promise<void> => {
+    if (pgSignal.aborted || !document.body.contains(viewport)) return;
+    if (isPaginating) {
+      queuedReason = reason;
+      return;
+    }
+    isPaginating = true;
+    try {
+      runPaginationPass(reason);
+    } finally {
+      isPaginating = false;
+      if (queuedReason && !pgSignal.aborted && document.body.contains(viewport)) {
+        const nextReason = queuedReason;
+        queuedReason = null;
+        schedulePagination(nextReason, 16);
+      } else {
+        queuedReason = null;
+      }
+    }
+  };
 
   const schedulePagination = (reason: string, delayMs = 60): void => {
+    if (pgSignal.aborted) return;
     pendingReason = reason;
     window.clearTimeout(scheduleTimer);
     scheduleTimer = window.setTimeout(() => {
       scheduleTimer = 0;
+      if (pgSignal.aborted) return;
       const r = pendingReason || reason;
       pendingReason = '';
       void runPagination(r);
@@ -2628,17 +3490,25 @@ export function initBookArticlePagination(): void {
     } else {
       let timedOut = false;
       const fontReady = document.fonts.ready.then(() => 'fonts' as const);
-      const timeout = new Promise<'timeout'>((resolve) =>
-        window.setTimeout(() => resolve('timeout'), 250)
-      );
+      const timeout = new Promise<'timeout'>((resolve) => {
+        fontFallbackTimer = window.setTimeout(() => {
+          fontFallbackTimer = 0;
+          resolve('timeout');
+        }, 250);
+      });
       void Promise.race([fontReady, timeout]).then((winner) => {
+        if (pgSignal.aborted) return;
         if (winner === 'timeout') {
           timedOut = true;
           void runPagination('initial');
           void fontReady.then(() => {
-            if (timedOut) schedulePagination('fonts-ready', 30);
+            if (!pgSignal.aborted && timedOut) {
+              schedulePagination('fonts-ready', 30);
+            }
           });
         } else {
+          window.clearTimeout(fontFallbackTimer);
+          fontFallbackTimer = 0;
           void runPagination('initial');
         }
       });
@@ -2664,7 +3534,7 @@ export function initBookArticlePagination(): void {
       lastHeight = window.innerHeight;
       schedulePagination('resize', 120);
     },
-    { passive: true }
+    { passive: true, signal: pgSignal }
   );
 }
 

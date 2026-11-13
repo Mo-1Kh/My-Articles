@@ -4,6 +4,8 @@
 // 2. Appends .heading-anchor permalink links to <h2> and <h3> elements with an id
 // 3. Adds target="_blank", rel="noopener noreferrer", external icon SVG, and .sr-only label to external links
 
+// 4. Adds zoomable class and keyboard/screen-reader attributes to article <img> elements
+
 import { visit } from 'unist-util-visit';
 import { getSiteOrigin } from '../../site.config.ts';
 
@@ -23,76 +25,16 @@ function getClassList(node: any): string[] {
   return [];
 }
 
-function createCopyIconSvg(): any {
-  return {
-    type: 'element',
-    tagName: 'svg',
-    properties: {
-      xmlns: 'http://www.w3.org/2000/svg',
-      width: '14',
-      height: '14',
-      viewBox: '0 0 24 24',
-      fill: 'none',
-      stroke: 'currentColor',
-      'stroke-width': '2',
-      'stroke-linecap': 'round',
-      'stroke-linejoin': 'round',
-      'aria-hidden': 'true',
-      focusable: 'false',
-    },
-    children: [
-      {
-        type: 'element',
-        tagName: 'rect',
-        properties: { x: '9', y: '9', width: '13', height: '13', rx: '2', ry: '2' },
-        children: [],
-      },
-      {
-        type: 'element',
-        tagName: 'path',
-        properties: { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' },
-        children: [],
-      },
-    ],
-  };
-}
-
 function createExternalLinkIconSvg(): any {
   return {
     type: 'element',
     tagName: 'svg',
     properties: {
       className: ['external-link-icon'],
-      xmlns: 'http://www.w3.org/2000/svg',
-      viewBox: '0 0 24 24',
-      fill: 'none',
-      stroke: 'currentColor',
-      'stroke-width': '2',
-      'stroke-linecap': 'round',
-      'stroke-linejoin': 'round',
       'aria-hidden': 'true',
       focusable: 'false',
     },
-    children: [
-      {
-        type: 'element',
-        tagName: 'path',
-        properties: { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' },
-        children: [],
-      },
-      {
-        type: 'element',
-        tagName: 'polyline',
-        properties: { points: '15 3 21 3 21 9' },
-        children: [],
-      },
-      {
-        type: 'element',
-        tagName: 'line',
-        properties: { x1: '10', y1: '14', x2: '21', y2: '3' },
-        children: [],
-      },
-    ],
+    children: [],
   };
 }
 
@@ -151,7 +93,6 @@ export function rehypeArticleEnhancements() {
                   'aria-label': `Copy ${lang} code`,
                 },
                 children: [
-                  createCopyIconSvg(),
                   {
                     type: 'element',
                     tagName: 'span',
@@ -235,6 +176,28 @@ export function rehypeArticleEnhancements() {
           } catch {
             // Leave malformed URLs untouched
           }
+        }
+        return;
+      }
+
+      // 4. Enhance standard markdown <img> elements for delegated ImageLightbox
+      if (node.tagName === 'img') {
+        if (!node.properties || typeof node.properties !== 'object') {
+          node.properties = {};
+        }
+        const classes = getClassList(node);
+        if (!classes.includes('zoomable-image')) {
+          node.properties.className = [...classes, 'zoomable-image'];
+        }
+        if (node.properties.tabindex === undefined && node.properties.tabIndex === undefined) {
+          node.properties.tabindex = '0';
+        }
+        if (node.properties.role === undefined) {
+          node.properties.role = 'button';
+        }
+        if (node.properties['aria-label'] === undefined && node.properties.ariaLabel === undefined) {
+          const alt = typeof node.properties.alt === 'string' ? node.properties.alt.trim() : '';
+          node.properties['aria-label'] = `Zoom image: ${alt || 'article image'}`;
         }
       }
     });

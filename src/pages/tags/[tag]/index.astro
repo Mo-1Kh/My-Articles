@@ -109,7 +109,12 @@ const steps = [100, 70, 40, 15];
               return (
                 <li class="toc-article-item" style="gap:0.3rem">
                   <div class="toc-article-row">
-                    <a href={article.url} class="toc-article-link" style="font-size:clamp(18px, 2.2vw, 22px)">
+                    <a
+                      href={article.url}
+                      class="toc-article-link"
+                      data-astro-prefetch={article.rawBody.length > 30000 ? 'tap' : 'hover'}
+                      style="font-size:clamp(18px, 2.2vw, 22px)"
+                    >
                       {article.title}
                     </a>
                     <span class="toc-dots" aria-hidden="true"></span>

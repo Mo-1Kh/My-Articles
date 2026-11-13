@@ -69,16 +69,39 @@
 </style>
 
 <script>
+  const win = window as Window & { __backToTopBound?: boolean };
+  let backToTopAbort: AbortController | null = null;
+  let rafId = 0;
+
+  function cleanupBackToTop() {
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    if (backToTopAbort) {
+      backToTopAbort.abort();
+      backToTopAbort = null;
+    }
+  }
+
   function setupBackToTop() {
     const btn = document.getElementById('back-to-top');
-    if (!btn) return;
+    if (!btn) {
+      cleanupBackToTop();
+      return;
+    }
     if (btn.dataset.bound === 'true') return;
     btn.dataset.bound = 'true';
+
+    cleanupBackToTop();
+    backToTopAbort = new AbortController();
+    const { signal } = backToTopAbort;
 
     let ticking = false;
 
     function checkScroll() {
-      if (!btn) return;
+      rafId = 0;
+      if (!btn || signal.aborted) return;
       const threshold = window.innerHeight * 0.75;
       if (window.scrollY > threshold) {
         btn.classList.add('visible');
@@ -88,24 +111,37 @@
       ticking = false;
     }
 
-    window.addEventListener('scroll', () => {
-      if (!ticking) {
-        window.requestAnimationFrame(checkScroll);
-        ticking = true;
-      }
-    }, { passive: true });
+    window.addEventListener(
+      'scroll',
+      () => {
+        if (signal.aborted) return;
+        if (!ticking) {
+          rafId = window.requestAnimationFrame(checkScroll);
+          ticking = true;
+        }
+      },
+      { passive: true, signal }
+    );
 
-    btn.addEventListener('click', () => {
-      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      window.scrollTo({
-        top: 0,
-        behavior: prefersReduced ? 'auto' : 'smooth',
-      });
-    });
+    btn.addEventListener(
+      'click',
+      () => {
+        const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({
+          top: 0,
+          behavior: prefersReduced ? 'auto' : 'smooth',
+        });
+      },
+      { signal }
+    );
 
     checkScroll();
   }
 
   setupBackToTop();
-  document.addEventListener('astro:page-load', setupBackToTop);
+  if (!win.__backToTopBound) {
+    win.__backToTopBound = true;
+    document.addEventListener('astro:before-swap', cleanupBackToTop);
+    document.addEventListener('astro:page-load', setupBackToTop);
+  }
 </script>

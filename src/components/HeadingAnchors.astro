@@ -45,30 +45,36 @@
 </style>
 
 <script>
-  function setupHeadingAnchors() {
-    document.querySelectorAll<HTMLAnchorElement>('.article-body .heading-anchor').forEach((anchor) => {
-      if (anchor.dataset.bound === 'true') return;
-      anchor.dataset.bound = 'true';
+  const win = window as Window & { __headingAnchorsDelegated?: boolean };
+  if (!win.__headingAnchorsDelegated) {
+    win.__headingAnchorsDelegated = true;
+    const resetTimers = new WeakMap<HTMLAnchorElement, number>();
 
-      anchor.addEventListener('click', async () => {
-        const href = anchor.getAttribute('href') || '';
-        const url = `${window.location.origin}${window.location.pathname}${href}`;
-        try {
-          await navigator.clipboard.writeText(url);
-          const span = anchor.querySelector('span');
-          if (span) {
-            span.textContent = '✓';
-            setTimeout(() => {
-              span.textContent = '#';
-            }, 1500);
+    document.addEventListener('click', async (event) => {
+      const target = event.target as Element | null;
+      const anchor = target?.closest<HTMLAnchorElement>('.article-body .heading-anchor');
+      if (!anchor) return;
+
+      const href = anchor.getAttribute('href') || '';
+      const url = `${window.location.origin}${window.location.pathname}${href}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        const span = anchor.querySelector('span');
+        if (span) {
+          span.textContent = '✓';
+          const prevTimer = resetTimers.get(anchor);
+          if (prevTimer !== undefined) {
+            window.clearTimeout(prevTimer);
           }
-        } catch {
-          // If clipboard fails, regular browser navigation proceeds
+          const timer = window.setTimeout(() => {
+            span.textContent = '#';
+            resetTimers.delete(anchor);
+          }, 1500);
+          resetTimers.set(anchor, timer);
         }
-      });
+      } catch {
+        // If clipboard fails, regular browser navigation proceeds
+      }
     });
   }
-
-  setupHeadingAnchors();
-  document.addEventListener('astro:page-load', setupHeadingAnchors);
 </script>
