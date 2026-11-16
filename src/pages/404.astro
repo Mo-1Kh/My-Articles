@@ -1,96 +1,186 @@
 ---
 /**
  * src/pages/404.astro
- * Risograph Press "Erratum / Missing Plate" 404 Page matching the Book UI style
+ * Open-Book Editorial 404 Spread matching the website's book UI style.
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
 import RisoPostmark from '../components/book/RisoPostmark.astro';
 import PressColophon from '../components/book/PressColophon.astro';
+import { getArticles, getGroupedCategories } from '../lib/articles';
+import { formatBookDate } from '../lib/book-theme';
+import { generateExcerpt } from '../lib/excerpt';
 import { siteConfig, getPath } from '../../site.config';
 
 const homeUrl = getPath('/');
+const [allArticles, categoryGroups] = await Promise.all([
+  getArticles(),
+  getGroupedCategories(),
+]);
+
+const latestArticles = [...allArticles]
+  .sort((a, b) => b.publishedDate.getTime() - a.publishedDate.getTime())
+  .slice(0, 4);
+
+const totalArticles = allArticles.length;
+const totalCategories = categoryGroups.length;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
 ---
 
 <BaseLayout
-  title="404: Sheet Not Found"
-  description="The article or page you requested could not be found in this press run."
+  title="404: Page Not Found"
+  description="The article or page you requested could not be found in this volume."
   noIndex={true}
   ogImage="/book-og-default.png"
-  bodyClass="book-ui book-article-ui"
+  bodyClass="book-ui"
 >
-  <main
-    class="single-page single-post single-draft"
-    style="--lt:var(--yellow);--dk:var(--red);--mx:1.65px;--my:-1.25px;--lx:-8px;--ly:5px"
-  >
-    <nav class="single-nav" aria-label="Book navigation">
-      <a href={homeUrl} class="single-nav-back">
-        &larr; {siteConfig.name}, Vol 01
-      </a>
-    </nav>
+  <main class="book-desk">
+    <div class="book-viewport" id="book-viewport">
+      <div class="book-deck" id="deck-real" data-deck="real">
+        <section
+          class="sheet paper-newsprint is-active is-printed"
+          id="spread-0"
+          data-spread-index="0"
+          data-page-left="404"
+          data-page-right="Index"
+          data-spread-title="Page Not Found (404)"
+          data-kind="erratum"
+          aria-label="404 Page Not Found"
+        >
+          <div class="spread spread-erratum">
+            <!-- Left Half: Editorial 404 Erratum Notice -->
+            <div class="pg pg-l erratum-left">
+              <div>
+                <p class="hero-top-rule">
+                  <span class="hero-subtitle">Erratum &middot; Status 404</span>
+                  <span class="hero-tagline">Vol. 1 &middot; {siteConfig.name}</span>
+                </p>
 
-    <article class="sheet single-sheet paper-newsprint" data-kind="erratum">
-      <div class="single-paper erratum-paper">
-        <span class="running" aria-hidden="true">
-          {siteConfig.name} &middot; Erratum 404
-        </span>
+                <h1 class="erratum-heading">
+                  <span class="erratum-code">404</span>
+                  <span class="erratum-subtitle">Page Not Found in This Volume</span>
+                </h1>
 
-        <p class="stamp-mark single-preview-stamp" role="status" style="color:var(--red)">
-          <span>Erratum Notice</span>
-          <span>Plate Missing</span>
-        </p>
+                <p class="hero-desc erratum-desc">
+                  The article or page you requested could not be found in this volume. It may have been moved, renamed, or the link may be out of date.
+                </p>
+              </div>
 
-        <header class="single-head erratum-head">
-          <p class="single-kind">Press Run Inspection &middot; Status 404</p>
-          <h1
-            class="reg t-tower single-title"
-            style="--fs:clamp(72px, 16vw, 180px);--lt:var(--yellow);--dk:var(--black)"
-          >
-            <span class="reg-in" data-text="404">404</span>
-          </h1>
-          <h2
-            class="reg t-tower"
-            style="--fs:clamp(28px, 4.8vw, 56px);--lt:var(--red);--dk:var(--blue);margin-top:4px"
-          >
-            <span class="reg-in" data-text="Sheet Not Found in Volume">
-              Sheet Not Found in Volume
-            </span>
-          </h2>
-          <p class="draft-dek">
-            This sheet is missing from the binding. The article or page you requested may have been moved, renamed, or never went to press.
-          </p>
-        </header>
+              <RisoPostmark
+                class="hero-postmark erratum-postmark"
+                ringId="pm-ring-404"
+                ringText="MO'S ARTICLES ✶ ERRATUM ✶ NOT FOUND ✶ VOL 01 ✶"
+                topLabel="STATUS"
+                bottomLabel="404"
+              />
 
-        <!-- Red Risograph Postmark SVG -->
-        <RisoPostmark
-          class="erratum-postmark"
-          ringId="pm-ring-404"
-          ringText="MO'S ARTICLES ✶ ERRATUM ✶ MISSING PLATE ✶"
-          topLabel="STATUS"
-          bottomLabel="404"
-        />
+              <dl class="hero-ledger">
+                <div class="hero-ledger-row is-accent">
+                  <dt>Status</dt>
+                  <dd>
+                    <b>404 &mdash; Folio Missing</b>
+                  </dd>
+                </div>
+                <div class="hero-ledger-row">
+                  <dt>Volume</dt>
+                  <dd>{siteConfig.name} &middot; Vol 01</dd>
+                </div>
+              </dl>
 
-        <div class="erratum-actions">
-          <a href={homeUrl} class="single-turn-card erratum-return-card">
-            <span class="single-turn-kicker">&larr; Return to Open Book</span>
-            <strong class="single-turn-title">Browse All Articles in {siteConfig.name}</strong>
-          </a>
-        </div>
+              <div class="hero-turn-row">
+                <span class="cap">Lost in the stacks</span>
+                <a href={homeUrl} class="turn-prompt">
+                  &larr; Return to Open Book
+                </a>
+              </div>
 
-        <footer class="draft-foot" aria-label="Erratum colophon">
-          <PressColophon
-            backHref={homeUrl}
-            backLabel={`\u2190 Back to Cover (${siteConfig.name})`}
-          />
-        </footer>
+              <span class="folio folio-l" aria-hidden="true">404</span>
+            </div>
+
+            <!-- Right Half: Latest Articles & Volume Sections -->
+            <div class="pg pg-r erratum-right contents-page">
+              <span class="running" aria-hidden="true">
+                {siteConfig.name} &middot; Vol 01
+              </span>
+
+              <header class="contents-banner">
+                <h2 class="reg t-tower erratum-dir-title" style="--fs:3.45cqw">
+                  <span class="reg-in" data-text="Latest Articles">Latest Articles</span>
+                </h2>
+                {totalArticles > 0 && (
+                  <div class="contents-banner-meta">
+                    <span>
+                      {totalCategories} {totalCategories === 1 ? 'Section' : 'Sections'} &middot;{' '}
+                      {totalArticles} {totalArticles === 1 ? 'Article' : 'Articles'}
+                    </span>
+                    <span class="meta-sub">Direct Links</span>
+                  </div>
+                )}
+              </header>
+
+              {categoryGroups.length > 0 && (
+                <div class="erratum-sections-strip" aria-label="Volume sections">
+                  {categoryGroups.map((group, idx) => (
+                    <span class="erratum-section-pill">
+                      <span class="toc-cat-num">{pad2(idx + 1)}</span>
+                      <span class="erratum-section-name">{group.name}</span>
+                      <span class="erratum-section-count">({group.articles.length})</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {latestArticles.length === 0 ? (
+                <p class="toc-empty-state">
+                  No published articles yet. Return to the open book cover.
+                </p>
+              ) : (
+                <ul class="toc-article-list erratum-article-list">
+                  {latestArticles.map((article) => {
+                    const excerpt =
+                      article.description && article.description.trim() !== ''
+                        ? article.description.trim()
+                        : generateExcerpt(article.rawBody, 110);
+                    return (
+                      <li class="toc-article-item">
+                        <div class="toc-article-row">
+                          <a href={article.url} class="toc-article-link">
+                            {article.title}
+                          </a>
+                          <span class="toc-dots" aria-hidden="true"></span>
+                          <time
+                            datetime={article.publishedDate.toISOString()}
+                            class="toc-date"
+                          >
+                            {formatBookDate(article.publishedDate)}
+                          </time>
+                        </div>
+                        {excerpt && (
+                          <p class="toc-article-excerpt">
+                            <span class="erratum-item-cat">{article.category}:</span> {excerpt}
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              <PressColophon
+                as="footer"
+                class=""
+                ariaLabel="Book navigation"
+                backHref={homeUrl}
+                backLabel={`\u2190 Back to Cover (${siteConfig.name})`}
+              />
+
+              <span class="folio folio-r" aria-hidden="true">Index</span>
+            </div>
+          </div>
+        </section>
       </div>
-    </article>
+    </div>
   </main>
-
-  <script>
-    import { initBookSingleArticle } from '../scripts/book-flip';
-    initBookSingleArticle();
-    document.addEventListener('astro:page-load', () => {
-      initBookSingleArticle();
-    });
-  </script>
 </BaseLayout>
