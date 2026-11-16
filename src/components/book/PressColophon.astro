@@ -1,0 +1,60 @@
+---
+/**
+ * PressColophon.astro
+ * Reusable Risograph press colophon & 4-step registration color bar (.jt-bar + .jt-slug).
+ */
+import { siteConfig, getPath } from '../../../site.config';
+import { RISO_COLOR_BAR_STEPS, type RisoInk } from '../../lib/book-theme';
+
+interface Props {
+  slugLabel: string;
+  lt?: RisoInk;
+  dk?: RisoInk;
+  as?: 'div' | 'footer';
+  class?: string;
+  ariaLabel?: string;
+  backHref?: string;
+  backLabel?: string;
+}
+
+const {
+  slugLabel,
+  lt = 'yellow',
+  dk = 'blue',
+  as: Tag = 'div',
+  class: className = 'single-colophon',
+  ariaLabel,
+  backHref = getPath('/'),
+  backLabel = `\u2190 Return to Open Book (${siteConfig.name})`,
+} = Astro.props;
+
+const hasSlot = Astro.slots.has('default');
+---
+
+<Tag class:list={['press-colophon', className]} aria-label={ariaLabel}>
+  <p class="press-colophon-note">
+    {hasSlot ? (
+      <slot />
+    ) : (
+      <>
+        <a href={backHref} class="turn-prompt">
+          {backLabel}
+        </a>
+        <span>{siteConfig.author} &middot; Issue 01</span>
+      </>
+    )}
+  </p>
+  <div class="jt-bar" aria-hidden="true">
+    <span class="jt-reg"></span>
+    {(['lt', 'dk'] as const).map((k) =>
+      RISO_COLOR_BAR_STEPS.map((n) => (
+        <i style={`--c:color-mix(in srgb, var(--${k}) ${n}%, transparent)`}></i>
+      ))
+    )}
+    <i class="jt-over"></i>
+    <span class="jt-reg"></span>
+  </div>
+  <span class="jt-slug" aria-hidden="true">
+    {siteConfig.name} &middot; {slugLabel} &middot; {lt} + {dk} plates
+  </span>
+</Tag>

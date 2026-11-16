@@ -18,7 +18,6 @@ export const collections = {
       minor: z.boolean().optional().default(false),
       slug: z.string().optional(),
       tags: z.union([z.string(), z.array(z.string())]).optional(),
-      comments: z.boolean().optional(),
       lang: z.string().optional().default('en'),
       dir: z.enum(['ltr', 'rtl']).optional().default('ltr'),
       redirects: z.array(z.string()).optional(),

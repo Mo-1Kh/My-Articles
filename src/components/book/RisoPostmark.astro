@@ -1,0 +1,47 @@
+---
+/**
+ * RisoPostmark.astro
+ * Reusable Risograph postmark cancellation waves & circular stamp SVG.
+ */
+interface Props {
+  ringId: string;
+  ringText: string;
+  topLabel: string;
+  bottomLabel: string;
+  class?: string;
+}
+
+const {
+  ringId,
+  ringText,
+  topLabel,
+  bottomLabel,
+  class: className = 'hero-postmark',
+} = Astro.props;
+
+const postmarkWaves = [0, 1, 2, 3, 4].map((i) => {
+  const y = 70 + i * 13;
+  let d = `M0 ${y}`;
+  for (let x = 0; x < 192; x += 24) d += ` q6 -6 12 0 t12 0`;
+  return d;
+});
+---
+
+<svg class={className} viewBox="0 0 420 200" aria-hidden="true">
+  <defs>
+    <path
+      id={ringId}
+      d="M310 100 m-74 0 a74 74 0 1 1 148 0 a74 74 0 1 1 -148 0"
+    />
+  </defs>
+  {postmarkWaves.map((d) => <path class="pm-wave" d={d} />)}
+  <circle class="pm-rule" cx="310" cy="100" r="92" />
+  <circle class="pm-rule pm-thin" cx="310" cy="100" r="58" />
+  <text class="pm-ring">
+    <textPath href={`#${ringId}`} startOffset="0" textLength="458" lengthAdjust="spacing">
+      {ringText}
+    </textPath>
+  </text>
+  <text class="pm-mid" x="310" y="94" text-anchor="middle">{topLabel}</text>
+  <text class="pm-mid pm-yr" x="310" y="124" text-anchor="middle">{bottomLabel}</text>
+</svg>

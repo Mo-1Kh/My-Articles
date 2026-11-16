@@ -9,5 +9,5 @@
       "@config": ["site.config.ts"]
     }
   },
-  "exclude": ["dist", "node_modules", "public", "fragments-main", "iamnbutler.github.io-main"]
+  "exclude": ["dist", "node_modules", "public"]
 }

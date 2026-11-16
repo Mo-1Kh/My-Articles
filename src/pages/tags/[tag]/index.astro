@@ -3,18 +3,10 @@
  * src/pages/tags/[tag]/index.astro
  * Risograph Tag Index Sheet matching the Book UI style
  */
-import '@fontsource-variable/archivo/wdth.css';
-import '@fontsource/source-serif-4/400.css';
-import '@fontsource/source-serif-4/600.css';
-import '@fontsource/jetbrains-mono/400.css';
-import '@fontsource/jetbrains-mono/500.css';
-import '../../../styles/book-riso.css';
-
-import { ClientRouter } from 'astro:transitions';
-import SEO from '../../../components/SEO.astro';
-import Analytics from '../../../components/Analytics.astro';
-import RisoInks from '../../../components/book/RisoInks.astro';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import PressColophon from '../../../components/book/PressColophon.astro';
 import { getAllTags, type TagGroup } from '../../../lib/articles';
+import { formatBookDate } from '../../../lib/book-theme';
 import { generateExcerpt } from '../../../lib/excerpt';
 import { siteConfig, getCanonicalUrl, getPath } from '../../../../site.config';
 
@@ -39,132 +31,95 @@ const collectionItems = group.articles.map((a) => ({
   title: a.title,
   url: getCanonicalUrl(`/${a.categorySlug}/${a.slug}/`),
 }));
-
-function formatDate(date: Date): string {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(date.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-const steps = [100, 70, 40, 15];
 ---
 
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f0ede6" />
-    <SEO
-      title={`#${group.name}`}
-      description={description}
-      canonicalUrl={canonicalUrl}
-      ogType="website"
-      schemaType="CollectionPage"
-      collectionItems={collectionItems}
-      noIndex={isThinTag}
-      noFollow={false}
-      ogImage="/book-og-default.png"
-      faviconSvg="/book-favicon.svg"
-    />
-    <ClientRouter />
-    <Analytics />
-  </head>
-  <body class="book-ui book-article-ui">
-    <RisoInks />
+<BaseLayout
+  title={`#${group.name}`}
+  description={description}
+  canonicalUrl={canonicalUrl}
+  ogType="website"
+  schemaType="CollectionPage"
+  collectionItems={collectionItems}
+  noIndex={isThinTag}
+  noFollow={false}
+  ogImage="/book-og-default.png"
+  bodyClass="book-ui book-article-ui"
+>
+  <main
+    class="single-page single-post single-draft"
+    style="--lt:var(--yellow);--dk:var(--blue);--mx:1.5px;--my:-1.15px;--lx:-8px;--ly:5px"
+  >
+    <nav class="single-nav" aria-label="Book navigation">
+      <a href={homeUrl} class="single-nav-back">
+        &larr; {siteConfig.name}, Issue 01
+      </a>
+    </nav>
 
-    <main
-      class="single-page single-post single-draft"
-      style="--lt:var(--yellow);--dk:var(--blue);--mx:1.5px;--my:-1.15px;--lx:-8px;--ly:5px"
-    >
-      <nav class="single-nav" aria-label="Book navigation">
-        <a href={homeUrl} class="single-nav-back">
-          &larr; {siteConfig.name}, Issue 01
-        </a>
-      </nav>
+    <article class="sheet single-sheet paper-newsprint" data-kind="tag-index">
+      <div class="single-paper">
+        <span class="running" aria-hidden="true">
+          {siteConfig.name} &middot; Tag Index
+        </span>
 
-      <article class="sheet single-sheet paper-newsprint" data-kind="tag-index">
-        <div class="single-paper">
-          <span class="running" aria-hidden="true">
-            {siteConfig.name} &middot; Tag Index
-          </span>
+        <header class="single-head">
+          <p class="single-kind">Subject Tag Index</p>
+          <h1 class="reg t-tower single-title" style="--fs:clamp(42px, 8vw, 96px)">
+            <span class="reg-in" data-text={`#${group.name}`}>#{group.name}</span>
+          </h1>
+          <p class="draft-dek">
+            {group.articles.length} {group.articles.length === 1 ? 'article' : 'articles'} filed under #{group.name}.
+          </p>
+        </header>
 
-          <header class="single-head">
-            <p class="single-kind">Subject Tag Index</p>
-            <h1 class="reg t-tower single-title" style="--fs:clamp(42px, 8vw, 96px)">
-              <span class="reg-in" data-text={`#${group.name}`}>#{group.name}</span>
-            </h1>
-            <p class="draft-dek">
-              {group.articles.length} {group.articles.length === 1 ? 'article' : 'articles'} filed under #{group.name}.
-            </p>
-          </header>
-
-          <ul class="toc-article-list" style="gap:1.25rem">
-            {group.articles.map((article) => {
-              const excerpt =
-                article.description && article.description.trim() !== ''
-                  ? article.description
-                  : generateExcerpt(article.rawBody, 140);
-              return (
-                <li class="toc-article-item" style="gap:0.3rem">
-                  <div class="toc-article-row">
-                    <a
-                      href={article.url}
-                      class="toc-article-link"
-                      data-astro-prefetch={article.rawBody.length > 30000 ? 'tap' : 'hover'}
-                      style="font-size:clamp(18px, 2.2vw, 22px)"
-                    >
-                      {article.title}
-                    </a>
-                    <span class="toc-dots" aria-hidden="true"></span>
-                    <time datetime={article.publishedDate.toISOString()} class="toc-date" style="font-size:13px">
-                      {formatDate(article.publishedDate)}
-                    </time>
-                  </div>
-                  {excerpt && (
-                    <p class="toc-article-excerpt" style="font-size:clamp(15px, 1.6vw, 17px)">
-                      {excerpt}
-                    </p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-
-          <footer class="draft-foot" aria-label="Tag index footer">
-            <div class="press-colophon single-colophon">
-              <p class="press-colophon-note">
-                <a href={homeUrl} class="turn-prompt">
-                  &larr; Return to Open Book ({siteConfig.name})
-                </a>
-                <span>{siteConfig.author} &middot; Issue 01</span>
-              </p>
-              <div class="jt-bar" aria-hidden="true">
-                <span class="jt-reg"></span>
-                {(['lt', 'dk'] as const).map((k) =>
-                  steps.map((n) => (
-                    <i style={`--c:color-mix(in srgb, var(--${k}) ${n}%, transparent)`}></i>
-                  ))
+        <ul class="toc-article-list" style="gap:1.25rem">
+          {group.articles.map((article) => {
+            const excerpt =
+              article.description && article.description.trim() !== ''
+                ? article.description
+                : generateExcerpt(article.rawBody, 140);
+            return (
+              <li class="toc-article-item" style="gap:0.3rem">
+                <div class="toc-article-row">
+                  <a
+                    href={article.url}
+                    class="toc-article-link"
+                    data-astro-prefetch={article.rawBody.length > 30000 ? 'tap' : 'hover'}
+                    style="font-size:clamp(18px, 2.2vw, 22px)"
+                  >
+                    {article.title}
+                  </a>
+                  <span class="toc-dots" aria-hidden="true"></span>
+                  <time datetime={article.publishedDate.toISOString()} class="toc-date" style="font-size:13px">
+                    {formatBookDate(article.publishedDate)}
+                  </time>
+                </div>
+                {excerpt && (
+                  <p class="toc-article-excerpt" style="font-size:clamp(15px, 1.6vw, 17px)">
+                    {excerpt}
+                  </p>
                 )}
-                <i class="jt-over"></i>
-                <span class="jt-reg"></span>
-              </div>
-              <span class="jt-slug" aria-hidden="true">
-                {siteConfig.name} &middot; tag-{group.slug} &middot; yellow + blue plates
-              </span>
-            </div>
-          </footer>
-        </div>
-      </article>
-    </main>
+              </li>
+            );
+          })}
+        </ul>
 
-    <script>
-      import { initBookSingleArticle } from '../../../scripts/book-flip';
+        <footer class="draft-foot" aria-label="Tag index footer">
+          <PressColophon
+            slugLabel={`tag-${group.slug}`}
+            lt="yellow"
+            dk="blue"
+            backHref={homeUrl}
+          />
+        </footer>
+      </div>
+    </article>
+  </main>
+
+  <script>
+    import { initBookSingleArticle } from '../../../scripts/book-flip';
+    initBookSingleArticle();
+    document.addEventListener('astro:page-load', () => {
       initBookSingleArticle();
-      document.addEventListener('astro:page-load', () => {
-        initBookSingleArticle();
-      });
-    </script>
-  </body>
-</html>
+    });
+  </script>
+</BaseLayout>

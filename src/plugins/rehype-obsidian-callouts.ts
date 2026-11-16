@@ -2,6 +2,25 @@
 // Transforms Obsidian callout blockquotes into semantic, accessible callout containers.
 import { visit } from 'unist-util-visit';
 
+export interface HastText {
+  type: 'text';
+  value: string;
+}
+
+export interface HastRaw {
+  type: 'raw';
+  value: string;
+}
+
+export interface HastElement {
+  type: 'element';
+  tagName: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+}
+
+export type HastNode = HastElement | HastText | HastRaw | { type: string; [key: string]: unknown };
+
 function getCalloutIcon(type: string): string {
   const attrs = `xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"`;
   switch (type.toLowerCase()) {
@@ -47,14 +66,15 @@ function getCalloutIcon(type: string): string {
 }
 
 export function rehypeObsidianCallouts() {
-  return (tree: any) => {
-    visit(tree, 'element', (node: any) => {
+  return (tree: HastNode) => {
+    visit(tree, 'element', (node: HastElement) => {
       if (node.tagName !== 'blockquote' || !node.children || node.children.length === 0) {
         return;
       }
 
-      // Filter out whitespace text nodes
-      const elements = node.children.filter((c: any) => c.type === 'element');
+      const elements = node.children.filter(
+        (c): c is HastElement => c.type === 'element'
+      );
       if (elements.length === 0 || elements[0].tagName !== 'p') {
         return;
       }
@@ -64,28 +84,25 @@ export function rehypeObsidianCallouts() {
         return;
       }
 
-      const firstTextChild = firstP.children[0];
+      const firstTextChild = firstP.children[0] as HastText;
       if (firstTextChild.type !== 'text' || !firstTextChild.value) {
         return;
       }
 
-      // Check for callout marker at the start of the first text node: [!type] or [!type]+ or [!type]-
       const markerMatch = firstTextChild.value.match(/^\[!([a-zA-Z0-9_-]+)\]([+-])?[ \t]*/);
       if (!markerMatch) {
         return;
       }
 
       const calloutType = markerMatch[1].toLowerCase();
-      const foldability = markerMatch[2]; // '+' or '-' or undefined
+      const foldability = markerMatch[2];
       const isFoldable = foldability === '+' || foldability === '-';
       const isFoldedByDefault = foldability === '-';
 
-      // Strip the [!type][+-] prefix from the first text node
       firstTextChild.value = firstTextChild.value.slice(markerMatch[0].length);
 
-      // Collect all inline nodes on the first line (up to the first '\n' or <br>) as the callout title
-      const customTitleNodes: any[] = [];
-      const remainingFirstPChildren: any[] = [];
+      const customTitleNodes: HastNode[] = [];
+      const remainingFirstPChildren: HastNode[] = [];
       let foundNewline = false;
 
       for (const child of firstP.children) {
@@ -95,10 +112,11 @@ export function rehypeObsidianCallouts() {
         }
 
         if (child.type === 'text') {
-          const nlIdx = child.value.indexOf('\n');
+          const textChild = child as HastText;
+          const nlIdx = textChild.value.indexOf('\n');
           if (nlIdx !== -1) {
-            const before = child.value.slice(0, nlIdx);
-            const after = child.value.slice(nlIdx + 1);
+            const before = textChild.value.slice(0, nlIdx);
+            const after = textChild.value.slice(nlIdx + 1);
             if (before) {
               customTitleNodes.push({ type: 'text', value: before });
             }
@@ -106,34 +124,32 @@ export function rehypeObsidianCallouts() {
               remainingFirstPChildren.push({ type: 'text', value: after });
             }
             foundNewline = true;
-          } else {
-            if (child.value) {
-              customTitleNodes.push(child);
-            }
+          } else if (textChild.value) {
+            customTitleNodes.push(textChild);
           }
-        } else if (child.type === 'element' && child.tagName === 'br') {
+        } else if (child.type === 'element' && (child as HastElement).tagName === 'br') {
           foundNewline = true;
         } else {
           customTitleNodes.push(child);
         }
       }
 
-      // Trim leading/trailing whitespace on customTitleNodes text edges
       if (customTitleNodes.length > 0 && customTitleNodes[0].type === 'text') {
-        customTitleNodes[0].value = customTitleNodes[0].value.replace(/^\s+/, '');
-        if (!customTitleNodes[0].value) customTitleNodes.shift();
+        const first = customTitleNodes[0] as HastText;
+        first.value = first.value.replace(/^\s+/, '');
+        if (!first.value) customTitleNodes.shift();
       }
       if (
         customTitleNodes.length > 0 &&
         customTitleNodes[customTitleNodes.length - 1].type === 'text'
       ) {
-        const last = customTitleNodes[customTitleNodes.length - 1];
+        const last = customTitleNodes[customTitleNodes.length - 1] as HastText;
         last.value = last.value.replace(/\s+$/, '');
         if (!last.value) customTitleNodes.pop();
       }
 
       const defaultTitle = calloutType.charAt(0).toUpperCase() + calloutType.slice(1);
-      const finalTitleNodes =
+      const finalTitleNodes: HastNode[] =
         customTitleNodes.length > 0 ? customTitleNodes : [{ type: 'text', value: defaultTitle }];
 
       const contentChildren = [...node.children];
@@ -145,8 +161,7 @@ export function rehypeObsidianCallouts() {
 
       const iconSvg = getCalloutIcon(calloutType);
 
-      // Create title node
-      const titleChildren: any[] = [
+      const titleChildren: HastNode[] = [
         {
           type: 'element',
           tagName: 'span',
@@ -175,21 +190,20 @@ export function rehypeObsidianCallouts() {
         });
       }
 
-      const titleElement = {
+      const titleElement: HastElement = {
         type: 'element',
         tagName: isFoldable ? 'summary' : 'div',
         properties: { className: ['callout-title'] },
         children: titleChildren,
       };
 
-      const contentElement = {
+      const contentElement: HastElement = {
         type: 'element',
         tagName: 'div',
         properties: { className: ['callout-content'] },
         children: contentChildren,
       };
 
-      // Mutate blockquote into div or details
       node.tagName = isFoldable ? 'details' : 'div';
       node.properties = {
         ...node.properties,

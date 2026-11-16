@@ -1,6 +1,6 @@
 ---
 // src/components/BackToTop.astro
-// Floating back-to-top button that appears after scrolling past first screenful
+// Floating Risograph back-to-top button that appears after scrolling past first screenful
 ---
 
 <button
@@ -22,11 +22,11 @@
     right: 2rem;
     width: 2.75rem;
     height: 2.75rem;
-    border-radius: 50%;
-    background-color: var(--surface);
-    color: var(--text);
-    border: 1px solid var(--border);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+    border-radius: 0;
+    background-color: var(--newsprint);
+    color: var(--black);
+    border: 2px solid var(--black);
+    box-shadow: 4px 4px 0 var(--blue);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -35,7 +35,11 @@
     opacity: 0;
     pointer-events: none;
     transform: translateY(12px);
-    transition: opacity 0.2s ease, transform 0.2s ease, background-color 0.15s ease, border-color 0.15s ease;
+    transition:
+      opacity 0.2s ease,
+      transform 0.2s var(--ease-press),
+      box-shadow 0.15s var(--ease-press),
+      background-color 0.15s ease;
   }
 
   .back-to-top-btn.visible {
@@ -44,24 +48,20 @@
     transform: translateY(0);
   }
 
-  .back-to-top-btn:hover {
+  .back-to-top-btn:hover,
+  .back-to-top-btn:focus-visible {
     opacity: 1;
-    background-color: var(--bg);
-    color: var(--accent);
-    border-color: var(--accent);
-    transform: translateY(-2px);
-  }
-
-  .back-to-top-btn:active {
-    transform: translateY(0);
+    background-color: var(--yellow);
+    color: var(--black);
+    border-color: var(--black);
+    transform: translate(2px, 2px);
+    box-shadow: 2px 2px 0 var(--blue);
   }
 
   @media (max-width: 640px) {
     .back-to-top-btn {
-      right: 1rem;
-      bottom: calc(1rem + env(safe-area-inset-bottom));
-      width: 2.75rem;
-      height: 2.75rem;
+      right: 12px;
+      bottom: calc(12px + env(safe-area-inset-bottom));
       min-width: 44px;
       min-height: 44px;
     }

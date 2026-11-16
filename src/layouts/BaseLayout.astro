@@ -1,111 +1,54 @@
 ---
-// BaseLayout.astro
-import '../styles/theme.css';
-import FontLoader from '../components/FontLoader.astro';
-import Navbar from '../components/Navbar.astro';
-import SEO from '../components/SEO.astro';
-import Analytics from '../components/Analytics.astro';
-import { siteConfig } from '../../site.config';
+/**
+ * BaseLayout.astro
+ * Shared document shell for all Risograph Book UI pages.
+ * Centralizes font imports, WOFF2 preloads, SEO metadata, View Transitions, Analytics, and RisoInks.
+ */
+import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource/source-serif-4/400.css';
+import '@fontsource/source-serif-4/600.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
+import archivoWoff2 from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url';
+import sourceSerif400Woff2 from '@fontsource/source-serif-4/files/source-serif-4-latin-400-normal.woff2?url';
+import sourceSerif600Woff2 from '@fontsource/source-serif-4/files/source-serif-4-latin-600-normal.woff2?url';
+import jetbrainsMono400Woff2 from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2?url';
+import '../styles/book-riso.css';
 
-interface Props {
-  title?: string;
-  description?: string;
-  canonicalUrl?: string;
-  ogType?: 'website' | 'article';
-  schemaType?: 'WebSite' | 'CollectionPage';
-  collectionItems?: { title: string; url: string }[];
-  ogImage?: string;
-  publishedTime?: Date;
-  modifiedTime?: Date;
-  category?: string;
-  tags?: string[];
-  author?: string;
-  noIndex?: boolean;
-  noFollow?: boolean;
-  lang?: string;
+import { ClientRouter } from 'astro:transitions';
+import SEO, { type Props as SEOProps } from '../components/SEO.astro';
+import Analytics from '../components/Analytics.astro';
+import RisoInks from '../components/book/RisoInks.astro';
+
+export interface Props extends SEOProps {
   dir?: 'ltr' | 'rtl';
-  wordCount?: number;
-  readingMinutes?: number;
+  bodyClass?: string;
 }
 
-const { lang = 'en', dir = 'ltr' } = Astro.props;
+const {
+  lang = 'en',
+  dir = 'ltr',
+  bodyClass = 'book-ui',
+  ...seoProps
+} = Astro.props;
 ---
 
 <!doctype html>
 <html lang={lang} dir={dir}>
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    
-    <SEO {...Astro.props} />
-
-    <!-- Zero-flash theme initialization script -->
-    <script is:inline>
-      (function () {
-        try {
-          const stored = localStorage.getItem('theme');
-          if (stored === 'espresso' || stored === 'latte') {
-            document.documentElement.setAttribute('data-theme', stored);
-          } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-            document.documentElement.setAttribute('data-theme', 'espresso');
-          } else {
-            document.documentElement.setAttribute('data-theme', 'latte');
-          }
-        } catch (e) {
-          // Fallback to light if storage is blocked
-          document.documentElement.setAttribute('data-theme', 'latte');
-        }
-      })();
-    </script>
-
-    <FontLoader />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="preload" as="font" type="font/woff2" href={archivoWoff2} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={sourceSerif400Woff2} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={sourceSerif600Woff2} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={jetbrainsMono400Woff2} crossorigin />
+    <SEO lang={lang} {...seoProps} />
     <slot name="head" />
+    <ClientRouter />
     <Analytics />
   </head>
-  <body>
-    <a class="skip-link" href="#main-content">Skip to content</a>
-    <Navbar />
-    <main id="main-content" class="main-content">
-      <slot />
-    </main>
-    <footer class="site-footer">
-      <div class="container footer-container">
-        <p class="footer-text">
-          &copy; {new Date().getFullYear()} {siteConfig.author} · Built with Astro &amp; Obsidian
-        </p>
-      </div>
-    </footer>
+  <body class={bodyClass}>
+    <RisoInks />
+    <slot />
   </body>
 </html>
-
-<style>
-  .main-content {
-    flex: 1 0 auto;
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    overflow-x: hidden;
-    padding-top: 2rem;
-    padding-bottom: 4rem;
-  }
-
-  .site-footer {
-    border-top: 1px solid var(--border-muted);
-    padding: 2rem 0 calc(2rem + env(safe-area-inset-bottom));
-    margin-top: auto;
-    color: var(--text-muted);
-    font-size: 0.9rem;
-    transition: border-color 0.2s ease, color 0.2s ease;
-  }
-
-  .footer-container {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    text-align: center;
-  }
-
-  .footer-text {
-    margin: 0;
-  }
-</style>

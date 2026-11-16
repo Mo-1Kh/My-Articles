@@ -1,48 +1,7 @@
 ---
 // src/components/HeadingAnchors.astro
-// Adds subtle hover/focus anchor links to all h2 and h3 headings in articles
+// Delegated click-to-copy permalink handler for h2 and h3 heading anchors.
 ---
-
-<style is:global>
-  .article-body h2,
-  .article-body h3 {
-    position: relative;
-    scroll-margin-top: 5rem;
-  }
-
-  .heading-anchor {
-    display: inline-block;
-    margin-left: 0.45rem;
-    color: var(--text-muted);
-    text-decoration: none;
-    font-weight: normal;
-    font-size: 0.85em;
-    opacity: 0;
-    transition: opacity 0.15s ease, color 0.15s ease, transform 0.15s ease;
-    user-select: none;
-    padding: 0 0.25rem;
-    border-radius: 3px;
-  }
-
-  .article-body h2:hover .heading-anchor,
-  .article-body h3:hover .heading-anchor,
-  .heading-anchor:focus-visible {
-    opacity: 1;
-    color: var(--accent);
-  }
-
-  .heading-anchor:hover {
-    color: var(--link-hover);
-    transform: scale(1.1);
-  }
-
-  @media (hover: none) {
-    .heading-anchor {
-      opacity: 0.55;
-      padding: 0.25rem 0.4rem;
-    }
-  }
-</style>
 
 <script>
   const win = window as Window & { __headingAnchorsDelegated?: boolean };

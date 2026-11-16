@@ -7,6 +7,12 @@ import sanitizeHtml from 'sanitize-html';
 import { getArticles, slugify } from '../lib/articles';
 import { slugifyHeading } from '../lib/slug';
 import { resolveImage } from '../lib/images';
+import {
+  escapeHtml,
+  humanizeFilename,
+  parseObsidianImageEmbed,
+  parseObsidianWikilink,
+} from '../lib/vault-utils';
 import { siteConfig, getSiteOrigin, getPath, getCanonicalUrl } from '../../site.config';
 import { generateExcerpt } from '../lib/excerpt';
 
@@ -15,15 +21,6 @@ const parser = new MarkdownIt({
   linkify: true,
   typographer: true,
 });
-
-function escapeHtml(unsafe: string): string {
-  return unsafe
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function preprocessObsidianForRss(
   rawBody: string,
@@ -45,45 +42,21 @@ function preprocessObsidianForRss(
 
   // 2. Convert Obsidian image embeds ![[target|alt|width]] to absolute HTML <img>
   text = text.replace(/!\[\[([^[\]]+)\]\]/g, (_match, inner: string) => {
-    const segments = inner.split('|').map((s) => s.trim()).filter(Boolean);
-    const target = segments[0];
-    let customAlt = '';
-    let width: number | null = null;
-    for (const seg of segments.slice(1)) {
-      if (/^\d+(?:x\d+)?$/.test(seg)) {
-        width = parseInt(seg.split('x')[0], 10);
-      } else {
-        customAlt = seg;
-      }
-    }
+    const { target, customAlt, explicitWidth } = parseObsidianImageEmbed(inner);
     const info = resolveImage(target);
     if (!info) return '';
     const absSrc = `${origin}${info.optimizedUrl}`;
-    const rawAlt = customAlt || info.filename.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
+    const rawAlt = customAlt || humanizeFilename(info.filename);
     const safeAlt = escapeHtml(rawAlt);
     const safeCaption = customAlt ? escapeHtml(customAlt) : '';
-    const w = width || info.width;
+    const w = explicitWidth || info.width;
     const h = Math.round(w * (info.height / info.width));
     return `<figure><img src="${absSrc}" alt="${safeAlt}" width="${w}" height="${h}" />${safeCaption ? `<figcaption>${safeCaption}</figcaption>` : ''}</figure>`;
   });
 
   // 3. Convert Obsidian wikilinks [[target#heading|alias]] to absolute HTML <a>
   text = text.replace(/\[\[([^[\]]+)\]\]/g, (_match, inner: string) => {
-    let target = inner;
-    let alias = '';
-    let heading = '';
-
-    if (target.includes('|')) {
-      const parts = target.split('|');
-      target = parts[0].trim();
-      alias = parts[1].trim();
-    }
-    if (target.includes('#')) {
-      const parts = target.split('#');
-      target = parts[0].trim();
-      heading = parts[1].trim();
-    }
-
+    const { target, heading, alias } = parseObsidianWikilink(inner);
     const resolved = articleMap.get(target.toLowerCase()) || articleMap.get(slugify(target));
     const displayText = escapeHtml(alias || heading || target);
     if (resolved) {

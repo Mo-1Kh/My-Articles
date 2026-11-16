@@ -22,7 +22,6 @@ export interface Props {
   lang?: string;
   wordCount?: number;
   readingMinutes?: number;
-  faviconSvg?: string;
 }
 
 const base = getBasePath();
@@ -49,7 +48,6 @@ const {
   lang = 'en',
   wordCount,
   readingMinutes,
-  faviconSvg = '/book-favicon.svg',
 } = Astro.props;
 
 const isHomePage = !title || title === siteConfig.name;
@@ -276,10 +274,8 @@ if (ogType === 'article') {
 )}
 
 <!-- Favicon, Icons & Browser Metadata -->
-{faviconSvg === '/favicon.svg' && (
-  <link rel="icon" href={getPath('/favicon.ico')} sizes="48x48" />
-)}
-<link rel="icon" type="image/svg+xml" href={getPath(faviconSvg)} />
+<link rel="icon" href={getPath('/favicon.ico')} sizes="48x48" />
+<link rel="icon" type="image/svg+xml" href={getPath('/favicon.svg')} />
 <link rel="apple-touch-icon" href={getPath('/apple-touch-icon.png')} />
 <link rel="manifest" href={getPath('/site.webmanifest')} />
 <meta name="theme-color" content="#f0ede6" media="(prefers-color-scheme: light)" />

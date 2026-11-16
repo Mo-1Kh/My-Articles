@@ -1,0 +1,362 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   BOOK-TOKENS.CSS — Design Tokens, Base Reset, Misregistered Type & Colophon
+   Spot inks: yellow, blue, red, and black on warm newsprint stock.
+   ───────────────────────────────────────────────────────────────────────── */
+
+@property --px {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --py {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+:root {
+  /* ─── GLOBAL BOOK BASE FONT SIZE ──────────────────────────────────────────
+     Every article element (prose, headings, lists, callouts, tables, code)
+     scales proportionally from this variable, and the live-DOM book paginator
+     automatically reflows pages and spreads to match. */
+  --book-base-font-size: clamp(16px, 1.48vw, 20px);
+  --book-mobile-base-font-size: clamp(16px, 4vw, 18px);
+
+  --desk-grain-url: url('../assets/textures/desk-grain.webp');
+  --paper-grain-url: url('../assets/textures/paper-grain.webp');
+
+  --yellow: #fbdf2f;
+  --red: #ff2925;
+  --blue: #1f6ab8;
+  --black: #242627;
+
+  --newsprint: #f0ede6;
+  --bone: #faf8f4;
+
+  --desk: #bdb9b3;
+  --desk-ink: #2b2a28;
+
+  --f-display: 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+  --f-serif: 'Source Serif 4', Georgia, serif;
+  --f-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --ease-press: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-roller: cubic-bezier(0.65, 0, 0.25, 1);
+  --ease-paper: cubic-bezier(0.34, 1.45, 0.5, 1);
+
+  --fs-body: var(--book-base-font-size);
+  --fs-cap: max(11.5px, 0.9cqw);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --desk: #1d1c1b;
+    --desk-ink: #b7b2a7;
+  }
+}
+
+html:has(body.book-ui) {
+  background: var(--desk);
+  -webkit-text-size-adjust: 100%;
+  color-scheme: light;
+}
+
+body.book-ui {
+  margin: 0;
+  min-height: 100svh;
+  background: var(--desk);
+  color: #000;
+  font-family: var(--f-display);
+  font-variation-settings: 'wdth' 100;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+body.book-ui *,
+body.book-ui *::before,
+body.book-ui *::after {
+  box-sizing: border-box;
+}
+
+body.book-ui a {
+  color: inherit;
+}
+
+body.book-ui img,
+body.book-ui video,
+body.book-ui svg {
+  display: block;
+  max-width: 100%;
+}
+
+body.book-ui :focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 3px;
+}
+
+/*Accessibility helper for screen-reader-only text*/
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Desk grain: subtle risograph dust over everything */
+.grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 100;
+  opacity: 0.11;
+  background-image: var(--desk-grain-url);
+  transform: translateZ(0);
+  will-change: transform;
+  contain: strict;
+}
+
+.cap {
+  margin: 0;
+  font: 500 var(--fs-cap)/1.35 var(--f-display);
+  font-variation-settings: 'wdth' 82;
+  letter-spacing: 0.01em;
+}
+
+/* ─── Misregistered Display Type (.reg) ─────────────────────────────────── */
+
+.reg {
+  margin: 0;
+  font-family: var(--f-display);
+  font-size: var(--fs, 5cqw);
+}
+
+.reg a {
+  text-decoration: none;
+}
+
+.reg-in {
+  position: relative;
+  display: block;
+  color: transparent;
+  isolation: isolate;
+}
+
+.reg-in::before,
+.reg-in::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  --px: inherit;
+  --py: inherit;
+}
+
+.reg-in::before {
+  color: var(--lt, var(--yellow));
+  transform: translate(
+    calc(var(--mx, 1.6px) * 1.8 + var(--px, 0) * 9px),
+    calc(var(--my, 1.2px) * 1.8 + var(--py, 0) * 9px)
+  );
+}
+
+.reg-in::after {
+  color: var(--dk, var(--black));
+  transform: translate(
+    calc(var(--px, 0) * -3px),
+    calc(var(--py, 0) * -3px)
+  );
+}
+
+.t-tower {
+  font-weight: 860;
+  font-variation-settings: 'wdth' 62;
+  text-transform: uppercase;
+  line-height: 0.88;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+
+/* ─── Rubber Stamp & Turn Prompt ────────────────────────────────────────── */
+
+.stamp-mark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5em;
+  padding: 0.3cqw 0.7cqw;
+  border: 0.2cqw solid currentColor;
+  color: var(--blue);
+  rotate: -2deg;
+  font: 800 max(9.5px, 0.76cqw)/1 var(--f-display);
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  mix-blend-mode: multiply;
+  filter: url(#rubber);
+  align-self: flex-start;
+  position: relative;
+  z-index: 2;
+}
+
+.turn-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0 0 0.18em;
+  font: 700 max(12.5px, 1.04cqw)/1 var(--f-display);
+  font-variation-settings: 'wdth' 90;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-decoration: none;
+  border: 0;
+  border-bottom: 0.25em solid var(--red);
+  background: none;
+  cursor: pointer;
+  color: var(--black);
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.turn-prompt:hover,
+.turn-prompt:focus-visible {
+  border-bottom-color: var(--blue);
+  color: var(--blue);
+}
+
+/* ─── End-of-Issue Colophon & Press Registration Bar (.jt-bar) ──────────── */
+
+.press-colophon {
+  margin-top: auto;
+  padding-top: 1.1cqw;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7cqw;
+}
+
+.press-colophon-note {
+  margin: 0;
+  font: 400 italic max(12px, 1.08cqw)/1.35 var(--f-serif);
+  color: color-mix(in srgb, var(--black) 78%, transparent);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1cqw;
+}
+
+.jt-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 1.55cqw;
+}
+
+.jt-bar i {
+  flex: 1;
+  height: 100%;
+  background: var(--c);
+  mix-blend-mode: multiply;
+}
+
+.jt-bar .jt-over {
+  background: color-mix(in srgb, var(--lt) 60%, transparent);
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--dk) 60%, transparent);
+}
+
+.jt-reg {
+  flex: none;
+  width: 1.6cqw;
+  height: 1.6cqw;
+  margin: 0 0.7cqw;
+  border-radius: 50%;
+  border: 0.11cqw solid var(--black);
+  background:
+    linear-gradient(var(--black), var(--black)) center / 100% 0.11cqw no-repeat,
+    linear-gradient(var(--black), var(--black)) center / 0.11cqw 100% no-repeat;
+}
+
+.jt-slug {
+  font: 600 max(8px, 0.62cqw)/1 var(--f-display);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  opacity: 0.72;
+  padding-left: 2.3cqw;
+}
+
+/* ─── Risograph Vertical & Horizontal Scrollbars ────────────────────────── */
+
+html:has(body.book-ui),
+body.book-ui {
+  scrollbar-width: thin;
+  scrollbar-color: var(--black) var(--newsprint);
+}
+
+html:has(body.book-ui)::-webkit-scrollbar,
+body.book-ui::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+html:has(body.book-ui)::-webkit-scrollbar-track,
+body.book-ui::-webkit-scrollbar-track {
+  background: var(--newsprint);
+  border-left: 1px solid rgb(0 0 0 / 0.18);
+  border-top: 1px solid rgb(0 0 0 / 0.18);
+}
+
+html:has(body.book-ui)::-webkit-scrollbar-thumb,
+body.book-ui::-webkit-scrollbar-thumb {
+  background: var(--black);
+  border: 2px solid var(--newsprint);
+  border-radius: 0;
+}
+
+html:has(body.book-ui)::-webkit-scrollbar-thumb:hover,
+body.book-ui::-webkit-scrollbar-thumb:hover {
+  background: var(--blue);
+}
+
+html:has(body.book-ui)::-webkit-scrollbar-thumb:active,
+body.book-ui::-webkit-scrollbar-thumb:active {
+  background: var(--red);
+}
+
+html:has(body.book-ui)::-webkit-scrollbar-corner,
+body.book-ui::-webkit-scrollbar-corner {
+  background: var(--newsprint);
+}
+
+/* ─── Press-Sheet View Transitions (Home <-> Article & Article <-> Article) */
+
+@keyframes press-sheet-land {
+  from {
+    opacity: 0;
+    transform: translateY(24px) rotate(-1.1deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotate(0deg);
+  }
+}
+
+@keyframes press-sheet-lift {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.985) rotate(0.6deg);
+  }
+}
+
+::view-transition-old(root) {
+  animation: press-sheet-lift 0.26s var(--ease-press) both;
+}
+
+::view-transition-new(root) {
+  animation: press-sheet-land 0.46s var(--ease-paper) both;
+}

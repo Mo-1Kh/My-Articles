@@ -10,7 +10,7 @@ export async function getStaticPaths() {
   const categories = await getGroupedCategories();
   const tags = await getAllTags();
 
-  const reservedRoutes = new Set<string>(['404', 'style-guide', 'rss.xml', 'sitemap.xml', 'robots.txt']);
+  const reservedRoutes = new Set<string>(['404', 'rss.xml', 'sitemap.xml', 'robots.txt']);
   for (const cat of categories) {
     reservedRoutes.add(cat.slug);
   }

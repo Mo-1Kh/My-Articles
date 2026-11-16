@@ -3,21 +3,7 @@
  * src/pages/index.astro
  * Open-Book Home Page UI (_fragments style + 2D Live-DOM Scroll Flip + Print-In Text Animation)
  */
-import '@fontsource-variable/archivo/wdth.css';
-import '@fontsource/source-serif-4/400.css';
-import '@fontsource/source-serif-4/600.css';
-import '@fontsource/jetbrains-mono/400.css';
-import '@fontsource/jetbrains-mono/500.css';
-import archivoWoff2 from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url';
-import sourceSerif400Woff2 from '@fontsource/source-serif-4/files/source-serif-4-latin-400-normal.woff2?url';
-import sourceSerif600Woff2 from '@fontsource/source-serif-4/files/source-serif-4-latin-600-normal.woff2?url';
-import jetbrainsMono400Woff2 from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2?url';
-import '../styles/book-riso.css';
-
-import { ClientRouter } from 'astro:transitions';
-import SEO from '../components/SEO.astro';
-import Analytics from '../components/Analytics.astro';
-import RisoInks from '../components/book/RisoInks.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
 import BookCoverHeroSpread from '../components/book/BookCoverHeroSpread.astro';
 import BookContentsSpreadView from '../components/book/BookContentsSpreadView.astro';
 import { getGroupedCategories } from '../lib/articles';
@@ -33,55 +19,38 @@ const totalCategories = categoryGroups.length;
 const canonicalUrl = getCanonicalUrl('/');
 ---
 
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f0ede6" />
-    <link rel="preload" as="font" type="font/woff2" href={archivoWoff2} crossorigin />
-    <link rel="preload" as="font" type="font/woff2" href={sourceSerif400Woff2} crossorigin />
-    <link rel="preload" as="font" type="font/woff2" href={sourceSerif600Woff2} crossorigin />
-    <link rel="preload" as="font" type="font/woff2" href={jetbrainsMono400Woff2} crossorigin />
-    <SEO
-      title={siteConfig.name}
-      description={siteConfig.description}
-      canonicalUrl={canonicalUrl}
-      ogType="website"
-      ogImage="/book-og-default.png"
-      faviconSvg="/book-favicon.svg"
-    />
-    <ClientRouter />
-    <Analytics />
-  </head>
-  <body class="book-ui">
-    <RisoInks />
-
-    <main class="book-desk">
-      <div class="book-viewport" id="book-viewport">
-        <div class="book-deck" id="deck-real" data-deck="real">
-          <BookCoverHeroSpread isActive={true} deckId="real" />
-          {contentsSpreads.map((spread) => (
-            <BookContentsSpreadView
-              spread={spread}
-              totalSpreads={totalSpreads}
-              totalArticlesCount={totalArticles}
-              totalCategoriesCount={totalCategories}
-            />
-          ))}
-        </div>
+<BaseLayout
+  title={siteConfig.name}
+  description={siteConfig.description}
+  canonicalUrl={canonicalUrl}
+  ogType="website"
+  ogImage="/book-og-default.png"
+  bodyClass="book-ui"
+>
+  <main class="book-desk">
+    <div class="book-viewport" id="book-viewport">
+      <div class="book-deck" id="deck-real" data-deck="real">
+        <BookCoverHeroSpread isActive={true} deckId="real" />
+        {contentsSpreads.map((spread) => (
+          <BookContentsSpreadView
+            spread={spread}
+            totalSpreads={totalSpreads}
+            totalArticlesCount={totalArticles}
+            totalCategoriesCount={totalCategories}
+          />
+        ))}
       </div>
-    </main>
+    </div>
+  </main>
 
-    <!-- Right-margin Page Rail Ticks -->
-    <nav class="pagerail" id="book-pagerail" aria-label="Book spreads"></nav>
+  <!-- Right-margin Page Rail Ticks -->
+  <nav class="pagerail" id="book-pagerail" aria-label="Book spreads"></nav>
 
-    <script>
-      import { initBookFlipEngine } from '../scripts/book-flip';
+  <script>
+    import { initBookFlipEngine } from '../scripts/book-flip';
+    initBookFlipEngine();
+    document.addEventListener('astro:page-load', () => {
       initBookFlipEngine();
-      document.addEventListener('astro:page-load', () => {
-        initBookFlipEngine();
-      });
-    </script>
-  </body>
-</html>
+    });
+  </script>
+</BaseLayout>

@@ -1,5 +1,6 @@
 // src/lib/excerpt.ts
 // Generates clean, search-friendly ~155 character descriptions from markdown content
+import { parseObsidianWikilink } from './vault-utils.ts';
 
 export function generateExcerpt(rawBody: string, maxLength: number = 155): string {
   if (!rawBody) return '';
@@ -32,14 +33,8 @@ export function generateExcerpt(rawBody: string, maxLength: number = 155): strin
 
   // 8. Replace wikilinks: [[note#heading|alias]] -> alias, [[note#heading]] -> heading/note
   text = text.replace(/\[\[([^[\]]+)\]\]/g, (_m, inner: string) => {
-    if (inner.includes('|')) {
-      return inner.split('|')[1].trim();
-    }
-    if (inner.includes('#')) {
-      const parts = inner.split('#');
-      return (parts[1] || parts[0]).trim();
-    }
-    return inner.trim();
+    const { target, heading, alias } = parseObsidianWikilink(inner);
+    return alias || heading || target;
   });
 
   // 9. Replace markdown links: [text](url) -> text

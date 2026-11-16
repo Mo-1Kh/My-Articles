@@ -26,7 +26,6 @@ const sitemapContent = fs.readFileSync(sitemapPath, 'utf-8');
 assert(sitemapContent.includes('<urlset'), 'sitemap has <urlset>');
 assert(sitemapContent.includes('<loc>https://mo-1kh.github.io/My-Articles/</loc>'), 'sitemap has home URL');
 assert(sitemapContent.includes('<lastmod>'), 'sitemap has <lastmod> dates');
-assert(!sitemapContent.includes('/style-guide/'), 'sitemap excludes /style-guide/');
 
 // 2. Verify robots.txt
 console.log('\n2. Checking robots.txt...');
@@ -34,7 +33,6 @@ const robotsPath = path.join(distDir, 'robots.txt');
 assert(fs.existsSync(robotsPath), 'dist/robots.txt exists');
 const robotsContent = fs.readFileSync(robotsPath, 'utf-8');
 assert(robotsContent.includes('User-agent: *'), 'robots.txt allows all user agents');
-assert(robotsContent.includes('/style-guide/'), 'robots.txt disallows style-guide');
 assert(robotsContent.includes('Sitemap: https://mo-1kh.github.io/My-Articles/sitemap.xml'), 'robots.txt points to sitemap');
 
 // 3. Verify rss.xml
@@ -57,10 +55,12 @@ assert(notFoundContent.includes('<h1'), '404 page has semantic H1');
 // 5. Verify Favicon & Default Book OG Image
 console.log('\n5. Checking Favicon & Default OG Image...');
 const faviconPath = path.join(distDir, 'favicon.svg');
-const bookFaviconPath = path.join(distDir, 'book-favicon.svg');
+const faviconIcoPath = path.join(distDir, 'favicon.ico');
+const appleIconPath = path.join(distDir, 'apple-touch-icon.png');
 const bookOgDefaultPath = path.join(distDir, 'book-og-default.png');
 assert(fs.existsSync(faviconPath), 'dist/favicon.svg exists');
-assert(fs.existsSync(bookFaviconPath), 'dist/book-favicon.svg exists');
+assert(fs.existsSync(faviconIcoPath), 'dist/favicon.ico exists');
+assert(fs.existsSync(appleIconPath), 'dist/apple-touch-icon.png exists');
 assert(fs.existsSync(bookOgDefaultPath), 'dist/book-og-default.png exists');
 
 // 6. Verify Article Page SEO if articles exist
@@ -121,10 +121,6 @@ assert(
 assert(
   homeHtml.includes('content="#f0ede6"') && homeHtml.includes('content="#1d1c1b"'),
   'Theme-color meta tags match Book UI newsprint (#f0ede6) and dark press desk (#1d1c1b) backgrounds'
-);
-assert(
-  robotsContent.includes('Disallow: /My-Articles/style-guide/'),
-  'robots.txt Disallow includes base path (/My-Articles/style-guide/)'
 );
 assert(
   homeHtml.includes('<meta name="referrer" content="strict-origin-when-cross-origin"'),

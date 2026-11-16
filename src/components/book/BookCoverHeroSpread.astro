@@ -7,6 +7,7 @@
  *   and "Turn the page" prompt to flip to Page 3 (Table of Contents).
  */
 import { siteConfig, getPath } from '../../../site.config';
+import RisoPostmark from './RisoPostmark.astro';
 
 interface Props {
   isActive?: boolean;
@@ -16,14 +17,6 @@ interface Props {
 const { isActive = true, deckId = 'real' } = Astro.props;
 const coverArtUrl = getPath('/Cityscape-Panels.png');
 const rssUrl = getPath('/rss.xml');
-
-// Cancellation waves for the risograph postmark SVG (ported from fragments-main/src/render/riso.ts)
-const postmarkWaves = [0, 1, 2, 3, 4].map((i) => {
-  const y = 70 + i * 13;
-  let d = `M0 ${y}`;
-  for (let x = 0; x < 192; x += 24) d += ` q6 -6 12 0 t12 0`;
-  return d;
-});
 const ringId = `pm-ring-${deckId}`;
 ---
 
@@ -88,24 +81,13 @@ const ringId = `pm-ring-${deckId}`;
       </div>
 
       <!-- Red Risograph Postmark SVG struck across the middle of Page 2 -->
-      <svg class="hero-postmark" viewBox="0 0 420 200" aria-hidden="true">
-        <defs>
-          <path
-            id={ringId}
-            d="M310 100 m-74 0 a74 74 0 1 1 148 0 a74 74 0 1 1 -148 0"
-          />
-        </defs>
-        {postmarkWaves.map((d) => <path class="pm-wave" d={d} />)}
-        <circle class="pm-rule" cx="310" cy="100" r="92" />
-        <circle class="pm-rule pm-thin" cx="310" cy="100" r="58" />
-        <text class="pm-ring">
-          <textPath href={`#${ringId}`} startOffset="0" textLength="458" lengthAdjust="spacing">
-            MO&apos;S ARTICLES ✶ SAY HI ✶ ISSUE 01 ✶ PRESS RUN ✶
-          </textPath>
-        </text>
-        <text class="pm-mid" x="310" y="94" text-anchor="middle">EDITION</text>
-        <text class="pm-mid pm-yr" x="310" y="124" text-anchor="middle">2026</text>
-      </svg>
+      <RisoPostmark
+        class="hero-postmark"
+        ringId={ringId}
+        ringText="MO'S ARTICLES ✶ SAY HI ✶ ISSUE 01 ✶ PRESS RUN ✶"
+        topLabel="EDITION"
+        bottomLabel="2026"
+      />
 
       <dl class="hero-ledger">
         <div class="hero-ledger-row is-accent">

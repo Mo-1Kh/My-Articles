@@ -6,6 +6,19 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { slugify, slugifyHeading } from '../src/lib/slug.ts';
 import { generateExcerpt } from '../src/lib/excerpt.ts';
+import {
+  extractArticleTags,
+  extractCategory,
+  extractTitle,
+  parseObsidianImageEmbed,
+  parseObsidianWikilink,
+  shouldIgnoreArticle,
+} from '../src/lib/vault-utils.ts';
+import {
+  computeArticleTitleSizeStyle,
+  formatBookDate,
+  getArticleSpreadTheme,
+} from '../src/lib/book-theme.ts';
 
 function assert(condition, message) {
   if (!condition) {
@@ -105,30 +118,33 @@ if (fs.existsSync(testCategoryDir)) fs.rmdirSync(testCategoryDir);
 assert(fatalDetected, 'Validator halts with fatal error when duplicate slug is introduced');
 
 // ----------------------------------------------------
-// Test 3: Local Dev Preview Mode Logic
+// Test 3: Shared Vault & Book Theme Utilities
 // ----------------------------------------------------
-console.log('\n3. Testing Local Dev Preview Mode...');
-
-function shouldIgnoreArticle(id, data, allowDrafts = false) {
-  const normalized = id.replace(/\\/g, '/');
-  const parts = normalized.split('/');
-  if (parts.some((p) => p.startsWith('.') || p.startsWith('_'))) return true;
-  const lowerParts = parts.map((p) => p.toLowerCase());
-  if (lowerParts.some((p) => ['attachments', 'images', 'assets', 'media'].includes(p))) return true;
-  if (data?.draft === true && !allowDrafts) return true;
-  return false;
-}
+console.log('\n3. Testing Shared Vault & Book Theme Utilities...');
 
 assert(shouldIgnoreArticle('coffee/draft.md', { draft: true }, false) === true, 'Production mode ignores draft: true');
 assert(shouldIgnoreArticle('coffee/draft.md', { draft: true }, true) === false, 'Preview mode (allowDrafts=true) includes draft: true');
 assert(shouldIgnoreArticle('coffee/published.md', { draft: false }, false) === false, 'Regular published post is included');
 assert(shouldIgnoreArticle('_private/note.md', { draft: false }, true) === true, 'Private underscore folders remain ignored in preview');
+assert(extractCategory('coffee/espresso.md') === 'Coffee', 'extractCategory capitalizes top-level folder');
+assert(extractTitle('# Heading Title\nBody', 'coffee/my-note.md') === 'Heading Title', 'extractTitle falls back to first H1');
+assert(parseObsidianWikilink('note#sec|Alias').alias === 'Alias', 'parseObsidianWikilink extracts alias and heading');
+assert(parseObsidianImageEmbed('chart.png|Alt text|480').explicitWidth === 480, 'parseObsidianImageEmbed extracts width and alt');
+assert(extractArticleTags('Text with #rust and `#ignored`', ['systems']).includes('rust'), 'extractArticleTags merges frontmatter and inline tags');
+assert(formatBookDate(new Date('2026-11-16T12:00:00Z')) === '2026-11-16', 'formatBookDate formats UTC YYYY-MM-DD');
+assert(computeArticleTitleSizeStyle('Test').startsWith('--fs:calc(var(--book-base-font-size)'), 'computeArticleTitleSizeStyle returns CSS custom property');
+assert(getArticleSpreadTheme(0).lt === 'yellow', 'getArticleSpreadTheme returns deterministic Risograph ink pair');
 
 // ----------------------------------------------------
-// Test 4: Pluggable Analytics Component
+// Test 4: Pluggable Analytics & Refactored Architecture
 // ----------------------------------------------------
-console.log('\n4. Checking Pluggable Analytics Configuration...');
+console.log('\n4. Checking Pluggable Analytics & Refactored Architecture...');
 assert(fs.existsSync(path.join(process.cwd(), 'src', 'components', 'Analytics.astro')), 'src/components/Analytics.astro exists');
+assert(!fs.existsSync(path.join(process.cwd(), 'src', 'pages-classic')), 'Legacy src/pages-classic directory is removed');
+assert(fs.existsSync(path.join(process.cwd(), 'src', 'scripts', 'pan-zoom-modal.ts')), 'Shared src/scripts/pan-zoom-modal.ts exists');
+assert(fs.existsSync(path.join(process.cwd(), 'src', 'scripts', 'book', 'flip-engine.ts')), 'Modular src/scripts/book/flip-engine.ts exists');
+assert(fs.existsSync(path.join(process.cwd(), 'src', 'scripts', 'book', 'article-paginator.ts')), 'Modular src/scripts/book/article-paginator.ts exists');
+assert(fs.existsSync(path.join(process.cwd(), 'src', 'styles', 'book-tokens.css')), 'Modular src/styles/book-tokens.css exists');
 
 // ----------------------------------------------------
 // Test 5: Unicode Slugs, Heading Anchors & Excerpt Generator

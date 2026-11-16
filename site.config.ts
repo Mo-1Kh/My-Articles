@@ -1,11 +1,3 @@
-export interface FontRoleConfig {
-  family: string;
-  source: 'fontsource' | 'local' | 'system';
-  weights: (string | number)[];
-  fallback: string;
-  localPath?: string;
-}
-
 export interface SiteConfig {
   name: string;
   tagline: string;
@@ -31,26 +23,6 @@ export interface SiteConfig {
     youtube?: string;
     email?: string;
     rss?: boolean;
-  };
-  fonts: {
-    baseFontSize: string;
-    baseLineHeight: string;
-    contentWidth: string;
-    heading: FontRoleConfig;
-    body: FontRoleConfig;
-    code: FontRoleConfig;
-  };
-  comments: {
-    enabled: boolean;
-    provider: 'giscus';
-    repo: string;
-    repoId: string;
-    category: string;
-    categoryId: string;
-    mapping: 'pathname' | 'specific';
-    reactionsEnabled: boolean;
-    emitMetadata: boolean;
-    theme: string;
   };
   analytics: {
     enabled: boolean;
@@ -86,41 +58,6 @@ export const siteConfig: SiteConfig = {
     email: "mohamedkhairy.swe@gmail.com",
     rss: true,
   },
-  fonts: {
-    baseFontSize: "106.25%",
-    baseLineHeight: "1.75",
-    contentWidth: "700px",
-    heading: {
-      family: "Fraunces",
-      source: "fontsource",
-      weights: [600],
-      fallback: "Georgia, 'Times New Roman', serif",
-    },
-    body: {
-      family: "Source Serif 4",
-      source: "fontsource",
-      weights: [400, 600],
-      fallback: "'Charter', 'Bitstream Charter', 'Sitka Text', Cambria, serif",
-    },
-    code: {
-      family: "JetBrains Mono",
-      source: "fontsource",
-      weights: [400, 500],
-      fallback: "'Courier New', Courier, monospace",
-    },
-  },
-  comments: {
-    enabled: true,
-    provider: "giscus",
-    repo: "Mo-1Kh/My-Articles",
-    repoId: "R_kgDOVh2KMg",
-    category: "Announcements",
-    categoryId: "DIC_kwDOVh2KMs4DKWTg",
-    mapping: "specific",
-    reactionsEnabled: true,
-    emitMetadata: false,
-    theme: "preferred_color_scheme",
-  },
   analytics: {
     enabled: false,
   },
@@ -141,8 +78,6 @@ export function getSiteOrigin(): string {
 /**
  * Returns the base path prefix.
  */
-declare const process: any;
-
 export function getBasePath(): string {
   // During local development (astro dev), serve at root for clean localhost:4321 URLs
   // unless explicitly forced via SUBPATH=true

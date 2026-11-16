@@ -3,19 +3,11 @@
 import type { APIRoute } from 'astro';
 import { getArticles, getAllTags } from '../lib/articles';
 import { resolveImage } from '../lib/images';
+import { escapeXml } from '../lib/vault-utils';
 import { getCanonicalUrl, getSiteOrigin } from '../../site.config';
 
 function formatIsoDate(date: Date): string {
   return date.toISOString().split('T')[0];
-}
-
-function escapeXml(unsafe: string): string {
-  return unsafe
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
 }
 
 function extractArticleImages(rawBody: string): string[] {

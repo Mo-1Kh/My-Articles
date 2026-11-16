@@ -7,37 +7,19 @@ import { getPath } from '../../site.config.js';
 import { slugify, slugifyHeading } from '../lib/slug.js';
 import { scanAndOptimizeImages, resolveImage, type OptimizedImageInfo } from '../lib/images.js';
 import { renderMermaidDiagramsAtBuildTime, hashMermaidSource } from '../lib/mermaid-build.js';
+import {
+  ATTACHMENT_DIR_NAMES,
+  escapeHtml,
+  humanizeFilename,
+  isPreviewMode,
+  parseObsidianImageEmbed,
+  parseObsidianWikilink,
+} from '../lib/vault-utils.js';
 
 interface WikiTarget {
   categorySlug: string;
   articleSlug: string;
   url: string;
-}
-
-function isPreviewMode(): boolean {
-  if (typeof process === 'undefined') return false;
-  return (
-    process.env.PREVIEW === 'true' ||
-    process.env.SHOW_DRAFTS === 'true' ||
-    process.env.NODE_ENV === 'development'
-  );
-}
-
-function escapeHtml(unsafe: string): string {
-  return unsafe
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function humanizeFilename(filename: string): string {
-  return path
-    .parse(filename)
-    .name.replace(/[-_]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 function renderResponsiveFigure(
@@ -98,7 +80,7 @@ function buildVaultMap(): Map<string, WikiTarget> {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
     for (const entry of entries) {
       if (entry.name.startsWith('.') || entry.name.startsWith('_')) continue;
-      if (['attachments', 'images', 'assets', 'media'].includes(entry.name.toLowerCase())) continue;
+      if (ATTACHMENT_DIR_NAMES.has(entry.name.toLowerCase())) continue;
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         scanDir(fullPath);
@@ -358,20 +340,7 @@ export function remarkObsidian(this: any) {
 
           // 3a. Embed: ![[image.png|alt text|350]] or ![[image.png|350]]
           if (matchedStr.startsWith('![[')) {
-            const inner = match[2];
-            const segments = inner.split('|').map((s: string) => s.trim()).filter(Boolean);
-            const target = segments[0];
-            let explicitWidth: number | null = null;
-            let customAlt: string | null = null;
-
-            for (const seg of segments.slice(1)) {
-              if (/^\d+(?:x\d+)?$/.test(seg)) {
-                explicitWidth = parseInt(seg.split('x')[0], 10);
-              } else {
-                customAlt = seg;
-              }
-            }
-
+            const { target, explicitWidth, customAlt } = parseObsidianImageEmbed(match[2]);
             const imgInfo = resolveImage(target);
 
             if (imgInfo) {
@@ -394,23 +363,7 @@ export function remarkObsidian(this: any) {
           }
           // 3b. Wikilink: [[target#heading|alias]]
           else if (matchedStr.startsWith('[[')) {
-            const inner = match[2];
-            let target = inner;
-            let alias = '';
-            let heading = '';
-
-            if (target.includes('|')) {
-              const parts = target.split('|');
-              target = parts[0].trim();
-              alias = parts[1].trim();
-            }
-
-            if (target.includes('#')) {
-              const parts = target.split('#');
-              target = parts[0].trim();
-              heading = parts[1].trim();
-            }
-
+            const { target, heading, alias } = parseObsidianWikilink(match[2]);
             const cleanTargetKey = target.toLowerCase();
             const resolved = vaultMap.get(cleanTargetKey) || vaultMap.get(slugify(target));
 

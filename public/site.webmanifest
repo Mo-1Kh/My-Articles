@@ -4,8 +4,8 @@
   "description": "Articles and technical notes on software engineering, systems design, computer science topics, and clear technical writing.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#F1EFEA",
-  "theme_color": "#1B1D23",
+  "background_color": "#f0ede6",
+  "theme_color": "#1d1c1b",
   "icons": [
     {
       "src": "./favicon.svg",

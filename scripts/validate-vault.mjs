@@ -6,6 +6,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { slugify } from '../src/lib/slug.ts';
+import {
+  ATTACHMENT_DIR_NAMES,
+  extractCategory,
+  extractTitle,
+  parseObsidianImageEmbed,
+} from '../src/lib/vault-utils.ts';
 import { siteConfig } from '../site.config.ts';
 
 const contentDir = path.join(process.cwd(), 'content');
@@ -22,7 +28,6 @@ const KNOWN_FRONTMATTER_KEYS = new Set([
   'minor',
   'slug',
   'tags',
-  'comments',
   'lang',
   'dir',
   'redirects',
@@ -87,7 +92,7 @@ for (const filePath of mdFiles) {
 
   // Check if inside attachment folder
   const lowerParts = parts.map((p) => p.toLowerCase());
-  if (lowerParts.some((p) => ['attachments', 'images', 'assets', 'media'].includes(p))) {
+  if (lowerParts.some((p) => ATTACHMENT_DIR_NAMES.has(p))) {
     continue;
   }
 
@@ -122,19 +127,10 @@ for (const filePath of mdFiles) {
     }
   }
 
-  // Category resolution
-  const category = parts.length > 1 ? parts[0] : 'uncategorized';
+  // Category & title resolution
+  const category = extractCategory(relPath);
   const categorySlug = slugify(category);
-
-  // Title resolution
-  let title = data.title;
-  if (!title) {
-    const h1Match = body.match(/^#\s+(.+)$/m);
-    if (h1Match) title = h1Match[1].trim();
-  }
-  if (!title) {
-    title = path.basename(filePath, '.md');
-  }
+  const title = extractTitle(body, relPath, data.title);
 
   // Final slug
   const finalSlug = slugify(data.slug || path.basename(filePath, '.md'));
@@ -176,26 +172,22 @@ for (const filePath of mdFiles) {
   }
 
   // Check missing images and missing alt text ![[image.png|alt|350]] and ![alt](image.png) (WARNING)
-  const obsidianImageMatches = [...body.matchAll(/!\[\[([^\]|]+)((?:\|[^\]]*)?)\]\]/g)];
+  const obsidianImageMatches = [...body.matchAll(/!\[\[([^\]]+)\]\]/g)];
   for (const match of obsidianImageMatches) {
-    const imgName = match[1].trim().toLowerCase();
-    const pipePart = (match[2] || '').trim();
-    const segments = pipePart
-      .split('|')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const hasAlt = segments.some((seg) => !/^\d+(?:x\d+)?$/.test(seg));
+    const { target, customAlt } = parseObsidianImageEmbed(match[1]);
+    const imgName = target.toLowerCase();
+    const hasAlt = Boolean(customAlt);
 
     if (!availableImages.has(imgName)) {
       warnings.push({
         type: 'MISSING_IMAGE',
-        message: `Obsidian image "![[${match[1].trim()}]]" not found in ./content or ./public`,
+        message: `Obsidian image "![[${target}]]" not found in ./content or ./public`,
         file: relPath,
       });
     } else if (!hasAlt) {
       warnings.push({
         type: 'MISSING_IMAGE_ALT',
-        message: `Obsidian image "![[${match[1].trim()}]]" has no descriptive alt text. Use ![[${match[1].trim()}|Descriptive alt text]].`,
+        message: `Obsidian image "![[${target}]]" has no descriptive alt text. Use ![[${target}|Descriptive alt text]].`,
         file: relPath,
       });
     }

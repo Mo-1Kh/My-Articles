@@ -1,9 +1,15 @@
 import type { CategoryGroup } from './articles';
 import { generateExcerpt } from './excerpt';
 import { getPath } from '../../site.config';
+import {
+  TOC_INK_ROTATION,
+  getTocSpreadOffsets,
+  formatBookDate,
+  type RisoInk,
+  type RisoPaper,
+} from './book-theme';
 
-export type RisoInk = 'yellow' | 'blue' | 'red' | 'black';
-export type RisoPaper = 'newsprint' | 'bone';
+export { formatBookDate, type RisoInk, type RisoPaper };
 
 export interface BookArticleEntry {
   title: string;
@@ -44,37 +50,9 @@ export interface BookContentsSpread {
   my: string;
 }
 
-const SPREAD_INK_ROTATION: [RisoInk, RisoInk][] = [
-  ['yellow', 'blue'],
-  ['blue', 'black'],
-  ['yellow', 'red'],
-  ['red', 'black'],
-];
-
+const SPREAD_INK_ROTATION = TOC_INK_ROTATION;
 const SPREAD_PAPER_ROTATION: RisoPaper[] = ['newsprint', 'newsprint'];
-
-/**
- * Formats a Date as YYYY-MM-DD (matching src/pages/index.astro).
- */
-export function formatBookDate(date: Date): string {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(date.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-/**
- * Deterministic misregistration offsets per spread index.
- */
-function spreadOffsets(spreadIndex: number): { mx: string; my: string } {
-  const seeds = [
-    { mx: '1.45px', my: '-1.10px' },
-    { mx: '-1.60px', my: '1.25px' },
-    { mx: '1.20px', my: '1.40px' },
-    { mx: '-1.35px', my: '-1.15px' },
-  ];
-  return seeds[spreadIndex % seeds.length];
-}
+const spreadOffsets = getTocSpreadOffsets;
 
 /**
  * Vertical budget per page in container-query width units (`cqw`).

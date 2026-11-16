@@ -3,151 +3,97 @@
  * src/pages/404.astro
  * Risograph Press "Erratum / Missing Plate" 404 Page matching the Book UI style
  */
-import '@fontsource-variable/archivo/wdth.css';
-import '@fontsource/source-serif-4/400.css';
-import '@fontsource/source-serif-4/600.css';
-import '@fontsource/jetbrains-mono/400.css';
-import '@fontsource/jetbrains-mono/500.css';
-import '../styles/book-riso.css';
-
-import { ClientRouter } from 'astro:transitions';
-import SEO from '../components/SEO.astro';
-import Analytics from '../components/Analytics.astro';
-import RisoInks from '../components/book/RisoInks.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import RisoPostmark from '../components/book/RisoPostmark.astro';
+import PressColophon from '../components/book/PressColophon.astro';
 import { siteConfig, getPath } from '../../site.config';
 
 const homeUrl = getPath('/');
-const steps = [100, 70, 40, 15];
-
-const postmarkWaves = [0, 1, 2, 3, 4].map((i) => {
-  const y = 70 + i * 13;
-  let d = `M0 ${y}`;
-  for (let x = 0; x < 192; x += 24) d += ` q6 -6 12 0 t12 0`;
-  return d;
-});
 ---
 
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f0ede6" />
-    <SEO
-      title="404: Sheet Not Found"
-      description="The article or page you requested could not be found in this press run."
-      noIndex={true}
-      ogImage="/book-og-default.png"
-      faviconSvg="/book-favicon.svg"
-    />
-    <ClientRouter />
-    <Analytics />
-  </head>
-  <body class="book-ui book-article-ui">
-    <RisoInks />
+<BaseLayout
+  title="404: Sheet Not Found"
+  description="The article or page you requested could not be found in this press run."
+  noIndex={true}
+  ogImage="/book-og-default.png"
+  bodyClass="book-ui book-article-ui"
+>
+  <main
+    class="single-page single-post single-draft"
+    style="--lt:var(--yellow);--dk:var(--red);--mx:1.65px;--my:-1.25px;--lx:-8px;--ly:5px"
+  >
+    <nav class="single-nav" aria-label="Book navigation">
+      <a href={homeUrl} class="single-nav-back">
+        &larr; {siteConfig.name}, Issue 01
+      </a>
+    </nav>
 
-    <main
-      class="single-page single-post single-draft"
-      style="--lt:var(--yellow);--dk:var(--red);--mx:1.65px;--my:-1.25px;--lx:-8px;--ly:5px"
-    >
-      <nav class="single-nav" aria-label="Book navigation">
-        <a href={homeUrl} class="single-nav-back">
-          &larr; {siteConfig.name}, Issue 01
-        </a>
-      </nav>
+    <article class="sheet single-sheet paper-newsprint" data-kind="erratum">
+      <div class="single-paper erratum-paper">
+        <span class="running" aria-hidden="true">
+          {siteConfig.name} &middot; Erratum 404
+        </span>
 
-      <article class="sheet single-sheet paper-newsprint" data-kind="erratum">
-        <div class="single-paper erratum-paper">
-          <span class="running" aria-hidden="true">
-            {siteConfig.name} &middot; Erratum 404
-          </span>
+        <p class="stamp-mark single-preview-stamp" role="status" style="color:var(--red)">
+          <span>Erratum Notice</span>
+          <span>Plate Missing</span>
+        </p>
 
-          <p class="stamp-mark single-preview-stamp" role="status" style="color:var(--red)">
-            <span>Erratum Notice</span>
-            <span>Plate Missing</span>
+        <header class="single-head erratum-head">
+          <p class="single-kind">Press Run Inspection &middot; Status 404</p>
+          <h1
+            class="reg t-tower single-title"
+            style="--fs:clamp(72px, 16vw, 180px);--lt:var(--yellow);--dk:var(--black)"
+          >
+            <span class="reg-in" data-text="404">404</span>
+          </h1>
+          <h2
+            class="reg t-tower"
+            style="--fs:clamp(28px, 4.8vw, 56px);--lt:var(--red);--dk:var(--blue);margin-top:4px"
+          >
+            <span class="reg-in" data-text="Sheet Not Found in Issue">
+              Sheet Not Found in Issue
+            </span>
+          </h2>
+          <p class="draft-dek">
+            This sheet is missing from the binding. The article or page you requested may have been moved, renamed, or never went to press.
           </p>
+        </header>
 
-          <header class="single-head erratum-head">
-            <p class="single-kind">Press Run Inspection &middot; Status 404</p>
-            <h1
-              class="reg t-tower single-title"
-              style="--fs:clamp(72px, 16vw, 180px);--lt:var(--yellow);--dk:var(--black)"
-            >
-              <span class="reg-in" data-text="404">404</span>
-            </h1>
-            <h2
-              class="reg t-tower"
-              style="--fs:clamp(28px, 4.8vw, 56px);--lt:var(--red);--dk:var(--blue);margin-top:4px"
-            >
-              <span class="reg-in" data-text="Sheet Not Found in Issue">
-                Sheet Not Found in Issue
-              </span>
-            </h2>
-            <p class="draft-dek">
-              This sheet is missing from the binding. The article or page you requested may have been moved, renamed, or never went to press.
-            </p>
-          </header>
+        <!-- Red Risograph Postmark SVG -->
+        <RisoPostmark
+          class="erratum-postmark"
+          ringId="pm-ring-404"
+          ringText="MO'S ARTICLES ✶ ERRATUM ✶ MISSING PLATE ✶"
+          topLabel="STATUS"
+          bottomLabel="404"
+        />
 
-          <!-- Red Risograph Postmark SVG -->
-          <svg class="erratum-postmark" viewBox="0 0 420 200" aria-hidden="true">
-            <defs>
-              <path
-                id="pm-ring-404"
-                d="M310 100 m-74 0 a74 74 0 1 1 148 0 a74 74 0 1 1 -148 0"
-              />
-            </defs>
-            {postmarkWaves.map((d) => <path class="pm-wave" d={d} />)}
-            <circle class="pm-rule" cx="310" cy="100" r="92" />
-            <circle class="pm-rule pm-thin" cx="310" cy="100" r="58" />
-            <text class="pm-ring">
-              <textPath href="#pm-ring-404" startOffset="0" textLength="458" lengthAdjust="spacing">
-                MO&apos;S ARTICLES ✶ ERRATUM ✶ MISSING PLATE ✶
-              </textPath>
-            </text>
-            <text class="pm-mid" x="310" y="94" text-anchor="middle">STATUS</text>
-            <text class="pm-mid pm-yr" x="310" y="124" text-anchor="middle">404</text>
-          </svg>
-
-          <div class="erratum-actions">
-            <a href={homeUrl} class="single-turn-card erratum-return-card">
-              <span class="single-turn-kicker">&larr; Return to Open Book</span>
-              <strong class="single-turn-title">Browse All Articles in {siteConfig.name}</strong>
-            </a>
-          </div>
-
-          <footer class="draft-foot" aria-label="Erratum colophon">
-            <div class="press-colophon single-colophon">
-              <p class="press-colophon-note">
-                <a href={homeUrl} class="turn-prompt">
-                  &larr; Back to Cover ({siteConfig.name})
-                </a>
-                <span>{siteConfig.author} &middot; Issue 01</span>
-              </p>
-              <div class="jt-bar" aria-hidden="true">
-                <span class="jt-reg"></span>
-                {(['lt', 'dk'] as const).map((k) =>
-                  steps.map((n) => (
-                    <i style={`--c:color-mix(in srgb, var(--${k}) ${n}%, transparent)`}></i>
-                  ))
-                )}
-                <i class="jt-over"></i>
-                <span class="jt-reg"></span>
-              </div>
-              <span class="jt-slug" aria-hidden="true">
-                {siteConfig.name} &middot; erratum-404 &middot; yellow + red plates
-              </span>
-            </div>
-          </footer>
+        <div class="erratum-actions">
+          <a href={homeUrl} class="single-turn-card erratum-return-card">
+            <span class="single-turn-kicker">&larr; Return to Open Book</span>
+            <strong class="single-turn-title">Browse All Articles in {siteConfig.name}</strong>
+          </a>
         </div>
-      </article>
-    </main>
 
-    <script>
-      import { initBookSingleArticle } from '../scripts/book-flip';
+        <footer class="draft-foot" aria-label="Erratum colophon">
+          <PressColophon
+            slugLabel="erratum-404"
+            lt="yellow"
+            dk="red"
+            backHref={homeUrl}
+            backLabel={`\u2190 Back to Cover (${siteConfig.name})`}
+          />
+        </footer>
+      </div>
+    </article>
+  </main>
+
+  <script>
+    import { initBookSingleArticle } from '../scripts/book-flip';
+    initBookSingleArticle();
+    document.addEventListener('astro:page-load', () => {
       initBookSingleArticle();
-      document.addEventListener('astro:page-load', () => {
-        initBookSingleArticle();
-      });
-    </script>
-  </body>
-</html>
+    });
+  </script>
+</BaseLayout>
