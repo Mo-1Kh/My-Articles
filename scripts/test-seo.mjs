@@ -119,8 +119,9 @@ assert(
   'Non-home pages do not duplicate WebSite JSON-LD'
 );
 assert(
-  homeHtml.includes('content="#f0ede6"') && homeHtml.includes('content="#1d1c1b"'),
-  'Theme-color meta tags match Book UI newsprint (#f0ede6) and dark press desk (#1d1c1b) backgrounds'
+  homeHtml.includes('<meta name="theme-color" content="#1d1c1b"') &&
+    !homeHtml.includes('name="theme-color" content="#f0ede6"'),
+  'Theme-color meta tag matches the always-dark press desk (#1d1c1b) background'
 );
 assert(
   homeHtml.includes('<meta name="referrer" content="strict-origin-when-cross-origin"'),

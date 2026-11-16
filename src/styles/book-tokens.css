@@ -38,8 +38,8 @@
   --newsprint: #f0ede6;
   --bone: #faf8f4;
 
-  --desk: #bdb9b3;
-  --desk-ink: #2b2a28;
+  --desk: #1d1c1b;
+  --desk-ink: #b7b2a7;
 
   --f-display: 'Source Serif 4', Georgia, serif;
   --f-sans: 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, sans-serif;
@@ -52,13 +52,6 @@
 
   --fs-body: var(--book-base-font-size);
   --fs-cap: max(11.5px, 0.9cqw);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --desk: #1d1c1b;
-    --desk-ink: #b7b2a7;
-  }
 }
 
 html:has(body.book-ui) {
