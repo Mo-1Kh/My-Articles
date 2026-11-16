@@ -669,7 +669,7 @@ export function startBookArticlePaginator(
       const runningLinkL =
         newPgL.querySelector<HTMLAnchorElement>('.running-link')!;
       runningLinkL.href = homeUrl;
-      runningLinkL.textContent = `\u2190 ${siteName} \u00b7 Issue 01`;
+      runningLinkL.textContent = `\u2190 ${siteName} \u00b7 Vol 01`;
 
       const runningR = newPgR.querySelector<HTMLElement>('.running')!;
       runningR.textContent = `${siteName} \u00b7 ${category}`;

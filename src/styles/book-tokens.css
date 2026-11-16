@@ -26,10 +26,14 @@
   --desk-grain-url: url('../assets/textures/desk-grain.webp');
   --paper-grain-url: url('../assets/textures/paper-grain.webp');
 
-  --yellow: #fbdf2f;
-  --red: #ff2925;
-  --blue: #1f6ab8;
-  --black: #242627;
+  --yellow: #d4a04a;
+  --red: #9e1b20;
+  --blue: #234b6e;
+  --black: #1c1917;
+
+  --ink-muted: #5a5247;
+  --ink-accent-terra: #b5442e;
+  --ink-forest: #2d5a4c;
 
   --newsprint: #f0ede6;
   --bone: #faf8f4;
@@ -37,7 +41,8 @@
   --desk: #bdb9b3;
   --desk-ink: #2b2a28;
 
-  --f-display: 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+  --f-display: 'Source Serif 4', Georgia, serif;
+  --f-sans: 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, sans-serif;
   --f-serif: 'Source Serif 4', Georgia, serif;
   --f-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
@@ -66,9 +71,8 @@ body.book-ui {
   margin: 0;
   min-height: 100svh;
   background: var(--desk);
-  color: #000;
-  font-family: var(--f-display);
-  font-variation-settings: 'wdth' 100;
+  color: var(--black);
+  font-family: var(--f-serif);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
@@ -123,17 +127,18 @@ body.book-ui :focus-visible {
 
 .cap {
   margin: 0;
-  font: 500 var(--fs-cap)/1.35 var(--f-display);
-  font-variation-settings: 'wdth' 82;
-  letter-spacing: 0.01em;
+  font: 600 var(--fs-cap)/1.35 var(--f-serif);
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
 }
 
-/* ─── Misregistered Display Type (.reg) ─────────────────────────────────── */
+/* ─── Editorial Display Serif Type (.reg & .t-tower) ───────────────────── */
 
 .reg {
   margin: 0;
-  font-family: var(--f-display);
-  font-size: var(--fs, 5cqw);
+  font-family: var(--f-serif);
+  font-size: var(--fs, 4.4cqw);
+  color: var(--dk, var(--red));
 }
 
 .reg a {
@@ -143,43 +148,21 @@ body.book-ui :focus-visible {
 .reg-in {
   position: relative;
   display: block;
-  color: transparent;
-  isolation: isolate;
+  color: inherit;
 }
 
 .reg-in::before,
 .reg-in::after {
-  content: attr(data-text);
-  position: absolute;
-  inset: 0;
-  mix-blend-mode: multiply;
-  pointer-events: none;
-  --px: inherit;
-  --py: inherit;
-}
-
-.reg-in::before {
-  color: var(--lt, var(--yellow));
-  transform: translate(
-    calc(var(--mx, 1.6px) * 1.8 + var(--px, 0) * 9px),
-    calc(var(--my, 1.2px) * 1.8 + var(--py, 0) * 9px)
-  );
-}
-
-.reg-in::after {
-  color: var(--dk, var(--black));
-  transform: translate(
-    calc(var(--px, 0) * -3px),
-    calc(var(--py, 0) * -3px)
-  );
+  content: none;
+  display: none;
 }
 
 .t-tower {
-  font-weight: 860;
-  font-variation-settings: 'wdth' 62;
+  font-family: var(--f-serif);
+  font-weight: 800;
   text-transform: uppercase;
-  line-height: 0.88;
-  letter-spacing: -0.012em;
+  line-height: 1.04;
+  letter-spacing: 0.015em;
   text-wrap: balance;
 }
 
@@ -190,12 +173,12 @@ body.book-ui :focus-visible {
   align-items: baseline;
   gap: 0.5em;
   padding: 0.3cqw 0.7cqw;
-  border: 0.2cqw solid currentColor;
-  color: var(--blue);
+  border: 0.18cqw solid currentColor;
+  color: var(--ink-accent-terra);
   rotate: -2deg;
-  font: 800 max(9.5px, 0.76cqw)/1 var(--f-display);
+  font: 700 max(9.5px, 0.76cqw)/1 var(--f-serif);
   text-transform: uppercase;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.18em;
   mix-blend-mode: multiply;
   filter: url(#rubber);
   align-self: flex-start;
@@ -208,13 +191,12 @@ body.book-ui :focus-visible {
   align-items: center;
   gap: 0.4em;
   padding: 0 0 0.18em;
-  font: 700 max(12.5px, 1.04cqw)/1 var(--f-display);
-  font-variation-settings: 'wdth' 90;
+  font: 700 max(12.5px, 1.04cqw)/1 var(--f-serif);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   text-decoration: none;
   border: 0;
-  border-bottom: 0.25em solid var(--red);
+  border-bottom: 0.2em solid var(--red);
   background: none;
   cursor: pointer;
   color: var(--black);
@@ -227,14 +209,14 @@ body.book-ui :focus-visible {
   color: var(--blue);
 }
 
-/* ─── End-of-Issue Colophon & Press Registration Bar (.jt-bar) ──────────── */
+/* ─── End-of-Volume Colophon ────────────────────────────────────────────── */
 
 .press-colophon {
   margin-top: auto;
-  padding-top: 1.1cqw;
+  padding-top: 1cqw;
   display: flex;
   flex-direction: column;
-  gap: 0.7cqw;
+  gap: 0.5cqw;
 }
 
 .press-colophon-note {
@@ -245,45 +227,6 @@ body.book-ui :focus-visible {
   align-items: baseline;
   justify-content: space-between;
   gap: 1cqw;
-}
-
-.jt-bar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  height: 1.55cqw;
-}
-
-.jt-bar i {
-  flex: 1;
-  height: 100%;
-  background: var(--c);
-  mix-blend-mode: multiply;
-}
-
-.jt-bar .jt-over {
-  background: color-mix(in srgb, var(--lt) 60%, transparent);
-  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--dk) 60%, transparent);
-}
-
-.jt-reg {
-  flex: none;
-  width: 1.6cqw;
-  height: 1.6cqw;
-  margin: 0 0.7cqw;
-  border-radius: 50%;
-  border: 0.11cqw solid var(--black);
-  background:
-    linear-gradient(var(--black), var(--black)) center / 100% 0.11cqw no-repeat,
-    linear-gradient(var(--black), var(--black)) center / 0.11cqw 100% no-repeat;
-}
-
-.jt-slug {
-  font: 600 max(8px, 0.62cqw)/1 var(--f-display);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  opacity: 0.72;
-  padding-left: 2.3cqw;
 }
 
 /* ─── Risograph Vertical & Horizontal Scrollbars ────────────────────────── */

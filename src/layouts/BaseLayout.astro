@@ -6,12 +6,16 @@
  */
 import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource/source-serif-4/400.css';
+import '@fontsource/source-serif-4/400-italic.css';
 import '@fontsource/source-serif-4/600.css';
+import '@fontsource/source-serif-4/700.css';
+import '@fontsource/source-serif-4/800.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
 import archivoWoff2 from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url';
 import sourceSerif400Woff2 from '@fontsource/source-serif-4/files/source-serif-4-latin-400-normal.woff2?url';
 import sourceSerif600Woff2 from '@fontsource/source-serif-4/files/source-serif-4-latin-600-normal.woff2?url';
+import sourceSerif700Woff2 from '@fontsource/source-serif-4/files/source-serif-4-latin-700-normal.woff2?url';
 import jetbrainsMono400Woff2 from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2?url';
 import '../styles/book-riso.css';
 
@@ -41,6 +45,7 @@ const {
     <link rel="preload" as="font" type="font/woff2" href={archivoWoff2} crossorigin />
     <link rel="preload" as="font" type="font/woff2" href={sourceSerif400Woff2} crossorigin />
     <link rel="preload" as="font" type="font/woff2" href={sourceSerif600Woff2} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={sourceSerif700Woff2} crossorigin />
     <link rel="preload" as="font" type="font/woff2" href={jetbrainsMono400Woff2} crossorigin />
     <SEO lang={lang} {...seoProps} />
     <slot name="head" />

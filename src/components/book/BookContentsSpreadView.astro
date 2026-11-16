@@ -43,7 +43,7 @@ const pages: [BookContentsPage, BookContentsPage] = [spread.leftPage, spread.rig
         {page.side === 'left' ? (
           <span class="running running-l" aria-hidden="true">Table of Contents</span>
         ) : (
-          <span class="running" aria-hidden="true">{siteConfig.name} &middot; Issue 01</span>
+          <span class="running" aria-hidden="true">{siteConfig.name} &middot; Vol 01</span>
         )}
 
         {page.isFirstContentsPage && (
@@ -52,7 +52,7 @@ const pages: [BookContentsPage, BookContentsPage] = [spread.leftPage, spread.rig
               class="reg t-tower"
               style="--fs:5.2cqw;--lt:var(--yellow);--dk:var(--blue)"
             >
-              <span class="reg-in" data-text="Contents">Contents</span>
+              <span class="reg-in" data-text="Content">Content</span>
             </h2>
             {totalArticlesCount > 0 && (
               <div class="contents-banner-meta">
@@ -72,14 +72,15 @@ const pages: [BookContentsPage, BookContentsPage] = [spread.leftPage, spread.rig
           <div class="toc-sections" data-toc-page={page.pageNumber}>
             {page.slices.map((slice) => (
               <section class="toc-category" aria-label={slice.name} data-category-slug={slice.slug}>
-                <div class="toc-cat-head">
-                  <div class="toc-cat-title-group">
-                    <span class="toc-cat-num">{pad2(slice.categoryIndex)}</span>
-                    <h3 class="toc-cat-name">{slice.name}</h3>
-                    {slice.continued && <span class="toc-cat-cont">(continued)</span>}
+                {!slice.continued && (
+                  <div class="toc-cat-head">
+                    <div class="toc-cat-title-group">
+                      <span class="toc-cat-num">{pad2(slice.categoryIndex)}</span>
+                      <h3 class="toc-cat-name">{slice.name}</h3>
+                    </div>
+                    <span class="toc-cat-count">({slice.totalCount})</span>
                   </div>
-                  <span class="toc-cat-count">({slice.totalCount})</span>
-                </div>
+                )}
 
                 <ul class="toc-article-list">
                   {slice.articles.map((article) => (
@@ -110,7 +111,7 @@ const pages: [BookContentsPage, BookContentsPage] = [spread.leftPage, spread.rig
           </div>
         )}
 
-        {/* Foot navigation or end-of-issue colophon */}
+        {/* Foot navigation or end-of-volume colophon */}
         {page.side === 'left' && (
           <div class="hero-turn-row" style="margin-top:auto">
             <button
@@ -140,11 +141,8 @@ const pages: [BookContentsPage, BookContentsPage] = [spread.leftPage, spread.rig
             as="footer"
             class=""
             ariaLabel="Colophon"
-            slugLabel="Issue 01"
-            lt={lt}
-            dk={dk}
           >
-            <span>End of Issue 01 &middot; {siteConfig.author}</span>
+            <span>End of Vol 01 &middot; {siteConfig.author}</span>
             <button type="button" class="turn-prompt" data-flip-to="0">
               &larr; Back to Cover (Page 1)
             </button>

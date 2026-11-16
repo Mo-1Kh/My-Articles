@@ -9,8 +9,6 @@ export interface MisregistrationOffset {
   my: string;
 }
 
-export const RISO_COLOR_BAR_STEPS = [100, 70, 40, 15] as const;
-
 export const TOC_INK_ROTATION: readonly [RisoInk, RisoInk][] = [
   ['yellow', 'blue'],
   ['blue', 'black'],

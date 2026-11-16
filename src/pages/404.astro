@@ -24,7 +24,7 @@ const homeUrl = getPath('/');
   >
     <nav class="single-nav" aria-label="Book navigation">
       <a href={homeUrl} class="single-nav-back">
-        &larr; {siteConfig.name}, Issue 01
+        &larr; {siteConfig.name}, Vol 01
       </a>
     </nav>
 
@@ -51,8 +51,8 @@ const homeUrl = getPath('/');
             class="reg t-tower"
             style="--fs:clamp(28px, 4.8vw, 56px);--lt:var(--red);--dk:var(--blue);margin-top:4px"
           >
-            <span class="reg-in" data-text="Sheet Not Found in Issue">
-              Sheet Not Found in Issue
+            <span class="reg-in" data-text="Sheet Not Found in Volume">
+              Sheet Not Found in Volume
             </span>
           </h2>
           <p class="draft-dek">
@@ -78,9 +78,6 @@ const homeUrl = getPath('/');
 
         <footer class="draft-foot" aria-label="Erratum colophon">
           <PressColophon
-            slugLabel="erratum-404"
-            lt="yellow"
-            dk="red"
             backHref={homeUrl}
             backLabel={`\u2190 Back to Cover (${siteConfig.name})`}
           />

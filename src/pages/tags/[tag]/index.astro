@@ -51,7 +51,7 @@ const collectionItems = group.articles.map((a) => ({
   >
     <nav class="single-nav" aria-label="Book navigation">
       <a href={homeUrl} class="single-nav-back">
-        &larr; {siteConfig.name}, Issue 01
+        &larr; {siteConfig.name}, Vol 01
       </a>
     </nav>
 
@@ -104,12 +104,7 @@ const collectionItems = group.articles.map((a) => ({
         </ul>
 
         <footer class="draft-foot" aria-label="Tag index footer">
-          <PressColophon
-            slugLabel={`tag-${group.slug}`}
-            lt="yellow"
-            dk="blue"
-            backHref={homeUrl}
-          />
+          <PressColophon backHref={homeUrl} />
         </footer>
       </div>
     </article>

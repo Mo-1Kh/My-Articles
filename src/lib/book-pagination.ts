@@ -56,22 +56,27 @@ const spreadOffsets = getTocSpreadOffsets;
 
 /**
  * Vertical budget per page in container-query width units (`cqw`).
- * A spread has aspect-ratio 1.45 -> total height ~68.96cqw, minus top/bottom padding (8.6cqw)
- * and bottom turn navigation (~4.5cqw).
- * Page 3 also has the "Contents" masthead banner (~7cqw), so it has ~48cqw of room,
- * while subsequent pages (Page 4, 5, 6, ...) have ~55cqw of room.
+ * A spread has aspect-ratio 1.52 -> total height ~65.79cqw, minus top/bottom padding (6.6cqw)
+ * and bottom turn navigation / colophon (~3.9cqw).
+ * Page 3 also has the "Content" masthead banner (~7.9cqw), so it has ~46.5cqw of room,
+ * while subsequent pages (Page 4, 5, 6, ...) have ~53.5cqw of safe room.
  */
-const FIRST_PAGE_BUDGET = 48;
-const STANDARD_PAGE_BUDGET = 55;
-const CATEGORY_HEADER_COST = 5.2;
-const ARTICLE_BASE_COST = 3.1;
+const FIRST_PAGE_BUDGET = 46.5;
+const STANDARD_PAGE_BUDGET = 53.5;
+const SECTION_GAP_COST = 1.55;
+const CATEGORY_HEADER_COST = 2.95;
+const ARTICLE_LIST_GAP = 0.88;
 
 function estimateArticleCost(entry: BookArticleEntry): number {
+  // Article titles wrap around ~41 chars in Source Serif 4 at 1.48cqw alongside date metadata
+  const titleLines = Math.max(1, Math.ceil(entry.title.length / 41));
+  const titleHeight = titleLines * 1.9;
   // Excerpts are clamped to at most 2 lines via `-webkit-line-clamp: 2`
   const excerptLines = entry.excerpt
-    ? Math.min(2, Math.ceil(entry.excerpt.length / 48))
+    ? Math.min(2, Math.ceil(entry.excerpt.length / 54))
     : 0;
-  return ARTICLE_BASE_COST + excerptLines * 1.65;
+  const excerptHeight = excerptLines > 0 ? 0.24 + excerptLines * 1.74 : 0;
+  return titleHeight + excerptHeight;
 }
 
 /**
@@ -142,22 +147,26 @@ export function paginateBookContents(categoryGroups: CategoryGroup[]): BookConte
 
     while (articleCursor < entries.length) {
       const firstEntryCost = estimateArticleCost(entries[articleCursor]);
+      const sectionGap = currentPage.slices.length > 0 ? SECTION_GAP_COST : 0;
+      const headerCost = isContinuation ? 0 : CATEGORY_HEADER_COST;
 
-      // Ensure at least the category header + 1 article can fit on the current page;
+      // Ensure at least the category header (for a new category) + 1 article can fit;
       // if not (and the page already has content), advance to a fresh page.
       if (
         currentPage.slices.length > 0 &&
-        remainingBudget < CATEGORY_HEADER_COST + firstEntryCost
+        remainingBudget < sectionGap + headerCost + firstEntryCost
       ) {
         pushCurrentPageAndStartNext();
       }
 
-      remainingBudget -= CATEGORY_HEADER_COST;
+      const activeSectionGap = currentPage.slices.length > 0 ? SECTION_GAP_COST : 0;
+      remainingBudget -= activeSectionGap + headerCost;
       const sliceArticles: BookArticleEntry[] = [];
 
       while (articleCursor < entries.length) {
         const entry = entries[articleCursor];
-        const cost = estimateArticleCost(entry);
+        const itemGap = sliceArticles.length > 0 ? ARTICLE_LIST_GAP : 0;
+        const cost = itemGap + estimateArticleCost(entry);
         if (sliceArticles.length > 0 && remainingBudget < cost) {
           break;
         }

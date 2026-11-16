@@ -1,13 +1,13 @@
 ---
 /**
  * PressColophon.astro
- * Reusable Risograph press colophon & 4-step registration color bar (.jt-bar + .jt-slug).
+ * Reusable book colophon footer row.
  */
 import { siteConfig, getPath } from '../../../site.config';
-import { RISO_COLOR_BAR_STEPS, type RisoInk } from '../../lib/book-theme';
+import type { RisoInk } from '../../lib/book-theme';
 
 interface Props {
-  slugLabel: string;
+  slugLabel?: string;
   lt?: RisoInk;
   dk?: RisoInk;
   as?: 'div' | 'footer';
@@ -18,9 +18,6 @@ interface Props {
 }
 
 const {
-  slugLabel,
-  lt = 'yellow',
-  dk = 'blue',
   as: Tag = 'div',
   class: className = 'single-colophon',
   ariaLabel,
@@ -40,21 +37,8 @@ const hasSlot = Astro.slots.has('default');
         <a href={backHref} class="turn-prompt">
           {backLabel}
         </a>
-        <span>{siteConfig.author} &middot; Issue 01</span>
+        <span>{siteConfig.author} &middot; Vol 01</span>
       </>
     )}
   </p>
-  <div class="jt-bar" aria-hidden="true">
-    <span class="jt-reg"></span>
-    {(['lt', 'dk'] as const).map((k) =>
-      RISO_COLOR_BAR_STEPS.map((n) => (
-        <i style={`--c:color-mix(in srgb, var(--${k}) ${n}%, transparent)`}></i>
-      ))
-    )}
-    <i class="jt-over"></i>
-    <span class="jt-reg"></span>
-  </div>
-  <span class="jt-slug" aria-hidden="true">
-    {siteConfig.name} &middot; {slugLabel} &middot; {lt} + {dk} plates
-  </span>
 </Tag>

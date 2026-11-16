@@ -123,7 +123,7 @@ const { lt, dk, mx, my } = getArticleSpreadTheme(articleIndex);
               <div class="article-page-top">
                 <span class="running running-l">
                   <a href={homeUrl} class="running-link">
-                    &larr; {siteConfig.name} &middot; Issue 01
+                    &larr; {siteConfig.name} &middot; Vol 01
                   </a>
                 </span>
               </div>
@@ -191,7 +191,7 @@ const { lt, dk, mx, my } = getArticleSpreadTheme(articleIndex);
                 id="article-book-foot"
                 aria-label="Article colophon"
               >
-                <PressColophon slugLabel={article.slug} lt={lt} dk={dk} backHref={homeUrl} />
+                <PressColophon backHref={homeUrl} />
               </footer>
 
               <div class="article-page-bottom">

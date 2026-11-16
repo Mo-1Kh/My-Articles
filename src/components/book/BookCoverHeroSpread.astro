@@ -15,7 +15,7 @@ interface Props {
 }
 
 const { isActive = true, deckId = 'real' } = Astro.props;
-const coverArtUrl = getPath('/Cityscape-Panels.png');
+const coverArtUrl = getPath('/cover02.png');
 const rssUrl = getPath('/rss.xml');
 const ringId = `pm-ring-${deckId}`;
 ---
@@ -30,10 +30,10 @@ const ringId = `pm-ring-${deckId}`;
   data-title="Cover & Introduction (pp. 1–2)"
   data-kind="cover-hero"
   aria-label="Open Book Cover and Introduction, pages 1 and 2"
-  style="--lt:var(--yellow);--dk:var(--red);--mx:1.65px;--my:-1.25px;--lx:-8px;--ly:5px"
+  style="--lt:var(--yellow);--dk:var(--red);--mx:0px;--my:0px"
 >
   <div class="spread spread-cover-hero">
-    <!-- Left Half (Page 1): Cover Art -->
+    <!-- Left Half (Page 1): Full-Page Cover Art -->
     <div class="pg pg-l cover-half">
       <div class="cv-plate-frame">
         <img
@@ -43,19 +43,6 @@ const ringId = `pm-ring-${deckId}`;
           decoding="async"
         />
       </div>
-      <p class="cv-pencil">
-        <span class="cv-ed">Edition 01</span>
-        <span class="cv-title">A COLLECTION OF THOUGHTS, IDEAS &amp; STORIES</span>
-        <span class="cv-sig">Est. 2026</span>
-      </p>
-      <div class="cv-foot">
-        <p class="masthead">{siteConfig.name}</p>
-        <p class="cv-issue">
-          <span>Issue 01</span>
-          <span>2026</span>
-        </p>
-      </div>
-      <span class="folio folio-l" aria-hidden="true">1</span>
     </div>
 
     <!-- Right Half (Page 2): Hero, Title, Postmark & Links -->
@@ -68,8 +55,8 @@ const ringId = `pm-ring-${deckId}`;
 
         <div class="hero-heading-wrap">
           <h1
-            class="reg t-tower"
-            style="--fs:3.65cqw;--lt:var(--red);--dk:var(--blue)"
+            class="reg t-tower hero-main-heading"
+            style="--fs:3.05cqw"
           >
             <span class="reg-in" data-text={siteConfig.header}>
               {siteConfig.header}
